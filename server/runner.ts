@@ -3,6 +3,7 @@ import { homedir, hostname } from 'node:os'
 import { extname, isAbsolute, join } from 'node:path'
 import { renameSession } from '@anthropic-ai/claude-agent-sdk'
 import { within } from '../shared/folders.ts'
+import { WRAP_UP_TOOL_NAME } from '../shared/wrapUp.ts'
 import { IMAGE_EXTENSIONS, IMAGE_TYPES, type ChatCommand, type ChatCommandReply, type ImageAttachment, type MovedFolder, type ReviewScope } from '../shared/protocol.ts'
 import { BOARD_INSTRUCTIONS, BOARD_SERVER, boardOps } from './boardTools.ts'
 import { Children } from './children.ts'
@@ -38,6 +39,7 @@ import { TranscriptSync, projectsDir, writeTranscript } from './sync.ts'
 import { TERMINAL_INSTRUCTIONS, TERMINAL_SERVER, terminalOps } from './terminalTools.ts'
 import { Terminals } from './terminals.ts'
 import { writeUpload } from './uploads.ts'
+import { WRAP_UP_INSTRUCTIONS, wrapUpTool } from './wrapUp.ts'
 import { ContextReader, readAccount } from './usage.ts'
 import { baseChoices, setBase } from './base.ts'
 import { branchChoices, excludeWorktrees, gitPull, gitPush, gitStatus, gitSwitch, hasChanges, inaccessible, removeWorktree, rootOf, worktreeStatus } from './workspace.ts'
@@ -97,7 +99,7 @@ export class Runner implements RunnerApi {
         const ctx = { sessionId, cwd }
         return {
           mcpServers: {
-            [BOARD_SERVER]: mcpServer(BOARD_SERVER, BOARD_INSTRUCTIONS, ops, ctx, [
+            [BOARD_SERVER]: mcpServer(BOARD_SERVER, `${BOARD_INSTRUCTIONS}\n${WRAP_UP_INSTRUCTIONS}`, ops, ctx, [
               // Only as tools: each shows inside its own call.
               mergeTool(
                 {
@@ -114,11 +116,12 @@ export class Runner implements RunnerApi {
                 cwd,
                 MERGE_TOOL_NAME,
               ),
+              wrapUpTool(),
               ...(this.reviews.has(sessionId) ? reviewGuideTools(sessionId, cwd, join(this.opts.dataDir, 'review-guides')) : []),
             ]),
             [TERMINAL_SERVER]: mcpServer(TERMINAL_SERVER, [...TERMINAL_INSTRUCTIONS, ...previewInstructions(this.local)].join('\n'), ops, ctx),
           },
-          allowedTools: [...ops.filter((o) => o.autoAllow).map(toolName), MERGE_TOOL_NAME, ...REVIEW_GUIDE_TOOL_NAMES],
+          allowedTools: [...ops.filter((o) => o.autoAllow).map(toolName), MERGE_TOOL_NAME, WRAP_UP_TOOL_NAME, ...REVIEW_GUIDE_TOOL_NAMES],
           readable: [this.opts.uploadsDir],
           turnContext: () => this.hub.cardContext(sessionId),
           contextAdded: (text) => void this.hub.contextSeen(sessionId, text).catch(() => {}),

@@ -25,6 +25,7 @@ import { ChatHeader, createGitStatus } from './ChatHeader.tsx'
 import { Composer, type ComposerControls } from './Composer.tsx'
 import { FolderPicker } from './FolderPicker.tsx'
 import { ForkDialog } from './ForkDialog.tsx'
+import { NextStep, pendingNextStep } from './NextStep.tsx'
 import { PermissionPrompt } from './PermissionPrompt.tsx'
 import { PlanPane, latestPlan } from './Plan.tsx'
 import { ReviewPage } from './Review.tsx'
@@ -790,6 +791,9 @@ export function Chat(props: {
                   <PermissionPrompt sessionId={child.id} permission={permission} cwd={child.state.cwd} from={toolLabel(tool) || 'Another chat'} />
                 )}
               </For>
+              <Show when={!props.host && !working() && !prompts().length && pendingNextStep(index())}>
+                {(item) => <NextStep item={item()} onReply={(text) => send(text)} />}
+              </Show>
               <Show when={tasks().length}>
                 <TaskTray sessionId={props.sessionId} items={tasks} onOpen={openTask} />
               </Show>

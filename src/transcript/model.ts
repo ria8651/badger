@@ -6,6 +6,7 @@ import { splitUploads, type SentUpload } from '../../shared/uploads.ts'
 import { unwrapPaste } from '../../shared/pastes.ts'
 import { sentToSubagentBy } from '../../shared/toSubagent.ts'
 import type { ImageAttachment, WireMessage } from '../../shared/protocol.ts'
+import { WRAP_UP_TOOL_NAME } from '../../shared/wrapUp.ts'
 import type { ShownImage } from '../images.ts'
 import type { Task } from '../tasks.ts'
 import type { ToolContext, ToolResult } from '../components/ToolCard.tsx'
@@ -31,6 +32,8 @@ export type Item =
   /** `id`, `streamed`: as for text, for one that's an update (updatesAsThinking). */
   | { kind: 'thinking'; text: string; id?: string; streamed?: string }
   | { kind: 'tool'; id: string; name: string; input: Record<string, unknown> }
+  /** The next-step box Claude ended its work with (shared/wrapUp.ts): said, not a step, so it isn't folded with them. */
+  | { kind: 'wrapup'; id: string; input: Record<string, unknown> }
   | { kind: 'result'; ok: boolean; seconds: number; tokens?: { input: number; output: number }; endedAt?: number; error?: string }
   | { kind: 'compact'; trigger?: string; preTokens?: number; postTokens?: number; seconds?: number }
   /** What Badger told Claude with a prompt: its card, and where a fork moved to. */
@@ -107,6 +110,7 @@ export function messageItems(m: WireMessage): Item[] {
       else if (b.type === 'thinking' && b.thinking?.trim()) items.push({ kind: 'thinking', text: b.thinking, id, streamed })
       // How a subagent hands its report back: that's its reply, not a step.
       else if (b.type === 'tool_use' && b.name === 'SubagentHandback') items.push({ kind: 'text', text: String(b.input?.message ?? ''), id })
+      else if (b.type === 'tool_use' && b.id && b.name === WRAP_UP_TOOL_NAME && !m.parent_tool_use_id) items.push({ kind: 'wrapup', id: b.id, input: b.input ?? {} })
       else if (b.type === 'tool_use' && b.id) items.push({ kind: 'tool', id: b.id, name: b.name ?? '?', input: b.input ?? {} })
     }
     return items
@@ -255,6 +259,10 @@ export function buildView(messages: WireMessage[], nested: boolean) {
   let interrupt = false
   let errorShown = false
   let fallback: string | undefined
+  // What the user said next after each next-step box, which a click on one of its buttons sends.
+  const answers = new Map<Item, string>()
+  let unanswered: Item[] = []
+  let turnOver = false
   // Each compaction's summary.
   const summaries = new Map<Item, string>()
   let compaction: Item | undefined
@@ -273,11 +281,20 @@ export function buildView(messages: WireMessage[], nested: boolean) {
         attached.add(first)
       }
     } else if (m.type === 'user' || m.type === 'assistant' || m.type === 'result') lastUser = items.find((i) => i.kind === 'user')
-    if (m.type === 'assistant' && m.uuid) lastAnswer = m.uuid
+    if (turnEntry(m)) lastAnswer = m.uuid as string
     if (m.type === 'user' && plainText(m).startsWith('[Request interrupted by user')) interrupt = true
     if (first?.kind === 'api_error') errorShown = true
     if (first?.kind === 'fallback') fallback = first.to
     if (first?.kind === 'compact') compaction = first
+    // A turn the user didn't start, e.g. on a background task's notification, leaves the box unanswered.
+    if (turnOver && m.type === 'assistant' && !m.parent_tool_use_id) unanswered = []
+    for (const i of items) if (i.kind === 'wrapup') unanswered.push(i)
+    if (first?.kind === 'user' && unanswered.length) {
+      for (const box of unanswered) answers.set(box, first.text)
+      unanswered = []
+    }
+    if (first?.kind === 'user') turnOver = false
+    else if (first?.kind === 'result') turnOver = true
     if (compaction && m.isCompactSummary) {
       summaries.set(compaction, plainText(m))
       compaction = undefined
@@ -306,10 +323,10 @@ export function buildView(messages: WireMessage[], nested: boolean) {
     .flatMap(itemsFor)
     .filter((i) => !attached.has(i))
     .map((i) => (updates.has(i) ? asText(i) : i))
-  items = tidyCompactions(items)
+  items = boxesLast(tidyCompactions(items))
   // A subagent's prompt is shown with the call that started it, so it goes from its first message; ones sent to it later stay.
   const prompt = nested && messages[0]?.type === 'user' ? itemsFor(messages[0]).find((i) => i.kind === 'user') : undefined
-  return { items: prompt ? items.filter((i) => i !== prompt) : items, idleUntil, extras, promptIds, forkAt, interrupted, shownError, answeredBy, summaries }
+  return { items: prompt ? items.filter((i) => i !== prompt) : items, idleUntil, extras, promptIds, forkAt, interrupted, shownError, answeredBy, summaries, answers }
 }
 
 /**
@@ -399,6 +416,26 @@ export function tidyCompactions(items: Item[]): Item[] {
   return out
 }
 
+/**
+ * The next-step box goes under everything Claude said after it, at the end of its turn: Claude often writes its
+ * closing message after the call, and the box is what's left for the user to act on.
+ */
+function boxesLast(items: Item[]): Item[] {
+  const out: Item[] = []
+  let held: Item[] = []
+  for (const i of items) {
+    if (i.kind === 'wrapup') held.push(i)
+    else {
+      if (i.kind === 'result' || i.kind === 'user') {
+        out.push(...held)
+        held = []
+      }
+      out.push(i)
+    }
+  }
+  return [...out, ...held]
+}
+
 const isWork = (i: Item) => i.kind === 'thinking' || i.kind === 'tool'
 
 /** Work rows keyed by their first item, which never changes as the run grows. */
@@ -414,7 +451,8 @@ export function foldWork(items: Item[]) {
   const groups = new Map<Work, Item[]>()
   let tail: Work | undefined
   for (let i = 0; i < items.length; ) {
-    tail = undefined
+    // A box goes at the end of its turn while the turn's still going, so it doesn't end the live work row.
+    if (items[i].kind !== 'wrapup') tail = undefined
     if (!isWork(items[i])) {
       rows.push(items[i++])
       continue
@@ -488,11 +526,22 @@ export function lastContext(messages: WireMessage[]): number | undefined {
   return undefined
 }
 
+/**
+ * What a turn can be forked after: Claude's reply, or a tool's result, where a tool ended the turn (wrap_up's
+ * next-step box). Forking before the result would leave its call without one.
+ */
+function turnEntry(m: WireMessage): boolean {
+  if (!m.uuid || m.parent_tool_use_id) return false
+  if (m.type === 'assistant') return true
+  const content = (m.message as { content?: unknown })?.content
+  return m.type === 'user' && Array.isArray(content) && (content as ContentBlock[]).some((b) => b.type === 'tool_result')
+}
+
 /** Where to fork to send a refused prompt again, edited: Claude's last answer before it. None for the chat's first prompt. */
 export function retryOf(messages: WireMessage[], prompt?: string): { at: string; text: string } | undefined {
   const i = prompt ? messages.findIndex((m) => m.uuid === prompt) : -1
   if (i < 0) return undefined
-  const at = messages.slice(0, i).findLast((m) => m.type === 'assistant' && !m.parent_tool_use_id && m.uuid)?.uuid
+  const at = messages.slice(0, i).findLast(turnEntry)?.uuid
   return at ? { at, text: splitComments(splitUploads(userText(messages[i]).text).text).text } : undefined
 }
 

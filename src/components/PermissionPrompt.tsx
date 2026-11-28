@@ -1,13 +1,13 @@
 import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup, type JSX } from 'solid-js'
 import { createStore, reconcile } from 'solid-js/store'
-import { Check, ChevronDown } from '../icons'
+import { Check, ChevronDown, X } from '../icons'
 import type { AnswerDraft, PendingPermission } from '../../shared/protocol.ts'
 import { socket } from '../api.ts'
 import { Markdown } from './Markdown.tsx'
 import { PlanActions, PlanEditor, planText, planTitle } from './Plan.tsx'
 import { CommentablePlan } from './ReplyComments.tsx'
 import { ToolInput, relPath, toolLabel, toolSummary, type Question } from './ToolCard.tsx'
-import { Button, noteClass } from './ui.tsx'
+import { Button, GhostButton, noteClass } from './ui.tsx'
 
 /** What's typed in each prompt, by request id. Kept outside them so it survives switching chats. */
 const [notes, setNotes] = createSignal<Record<string, string>>({})
@@ -281,11 +281,13 @@ const [folded, setFolded] = createSignal<ReadonlySet<string>>(new Set())
  * leaves of the chat pane: the body scrolls and the header and actions stay on screen, unless
  * there isn't even room for those, when the whole prompt scrolls.
  */
-function Shell(props: {
+export function Shell(props: {
   id: string
   title: string
   subtitle?: string
   from?: string
+  /** Given, an × beside the header puts the prompt away. */
+  onDismiss?: () => void
   actions: JSX.Element
   children: JSX.Element
 }) {
@@ -298,18 +300,28 @@ function Shell(props: {
     })
 
   return (
-    <div class="flex min-h-0 flex-col overflow-y-auto border border-edge text-ui rounded-composer shadow-(--shadow-card)">
-      <button onClick={toggle} title={open() ? 'Fold away' : 'Unfold'} class="flex shrink-0 items-center gap-2.5 p-4 text-left">
-        <span class="size-1.5 shrink-0 rounded-full bg-accent" />
-        <Show when={props.from}>
-          <span class="shrink-0 text-fg-3">{props.from} ·</span>
+    <div class="flex min-h-0 flex-col overflow-y-auto border border-edge text-message rounded-composer shadow-(--shadow-card)">
+      <div class="flex shrink-0 items-center">
+        <button onClick={toggle} title={open() ? 'Fold away' : 'Unfold'} class={`flex min-w-0 flex-1 items-center gap-2.5 p-4 text-left ${props.onDismiss ? 'pr-2' : ''}`}>
+          <span class="size-1.5 shrink-0 rounded-full bg-accent" />
+          <Show when={props.from}>
+            <span class="shrink-0 text-fg-3">{props.from} ·</span>
+          </Show>
+          {/* A question can be long enough to wrap; a title with a subtitle stays whole and the subtitle gives way. */}
+          <span class={`${props.subtitle ? 'shrink-0' : 'min-w-0'} font-medium`}>{props.title}</span>
+          <Show when={props.subtitle}>
+            <span class="min-w-0 truncate font-mono text-xs text-fg-3">{props.subtitle}</span>
+          </Show>
+          <ChevronDown class={`ml-auto size-3.5 shrink-0 text-fg-3 transition-transform ${open() ? '' : 'rotate-180'}`} />
+        </button>
+        <Show when={props.onDismiss}>
+          {(dismiss) => (
+            <GhostButton title="Dismiss" onClick={() => dismiss()()} class="mr-2.5">
+              <X class="size-3.5" />
+            </GhostButton>
+          )}
         </Show>
-        <span class="shrink-0 font-medium">{props.title}</span>
-        <Show when={props.subtitle}>
-          <span class="min-w-0 truncate font-mono text-xs text-fg-3">{props.subtitle}</span>
-        </Show>
-        <ChevronDown class={`ml-auto size-3.5 shrink-0 text-fg-3 transition-transform ${open() ? '' : 'rotate-180'}`} />
-      </button>
+      </div>
       <Show when={open()}>
         <div class="min-h-0 space-y-3 overflow-y-auto px-4">{props.children}</div>
         <div class="shrink-0 space-y-3 p-4 pt-3">{props.actions}</div>

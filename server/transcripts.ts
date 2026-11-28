@@ -453,17 +453,21 @@ function withTurnResults(messages: WireMessage[]): WireMessage[] {
     if (isPrompt(m)) {
       close()
       start = m
-    } else if (start && m.type === 'assistant' && !m.parent_tool_use_id) {
+    } else if (start && (m.type === 'assistant' || hasToolResult(m)) && !m.parent_tool_use_id) {
+      // A turn can end on a tool's result, when the tool ends it (wrap_up's next-step box): forking there keeps the call whole.
       last = m
       // One API call is split into a line per content block, all sharing its id and usage.
       const msg = m.message as { id?: string; usage?: Usage } | undefined
-      if (msg?.id && msg.usage) calls.set(msg.id, msg.usage)
+      if (m.type === 'assistant' && msg?.id && msg.usage) calls.set(msg.id, msg.usage)
     }
     out.push(m)
   }
   close()
   return out
 }
+
+const hasToolResult = (m: WireMessage) =>
+  m.type === 'user' && Array.isArray((m.message as { content?: unknown } | undefined)?.content) && ((m.message as { content: { type?: string }[] }).content).some((b) => b?.type === 'tool_result')
 
 /** A message the user typed, as opposed to tool results or injected context. */
 function isPrompt(m: WireMessage): boolean {
