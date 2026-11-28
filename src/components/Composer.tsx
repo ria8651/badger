@@ -84,6 +84,19 @@ export function Composer(props: {
   const comments = () => attached().comments ?? []
   const commenting = useComments()
   const hasInput = () => !!text().trim() || pastes().length > 0 || images().length > 0 || uploads().length > 0 || uploading().length > 0 || comments().length > 0
+  /** The guess just sent, until the server drops it: a second Enter before then mustn't send it again. */
+  const [sent, setSent] = createSignal<string>()
+  // Once it's gone, the same words guessed again later are a new guess.
+  createEffect(on(() => state.suggestion, (guess) => guess || setSent(undefined)))
+  /**
+   * Claude Code's guess at what's next: shown in the empty composer, and sent as it is if nothing's typed.
+   * Only while it's truly empty, as that's when it shows: a space or a newline hides it.
+   */
+  const suggestion = () => {
+    const guess = state.suggestion
+    if (!guess || guess === sent() || props.disabled || props.working) return undefined
+    return text() === '' && !pastes().length && !images().length && !uploads().length && !uploading().length && !comments().length ? guess : undefined
+  }
   let root!: HTMLDivElement
   let prompt: PromptInputControls | undefined
   let picker!: HTMLInputElement
@@ -139,6 +152,11 @@ export function Composer(props: {
   props.ref?.({ focus: () => prompt?.focus(), flush, quote, insert })
 
   const submit = () => {
+    const guess = suggestion()
+    if (guess) {
+      setSent(guess)
+      return props.onSubmit(guess, NO_ATTACHMENTS)
+    }
     if (!hasInput() || uploading().length) return
     const files = uploads().map((u) => u.id)
     const message = text().trim()
@@ -251,7 +269,7 @@ export function Composer(props: {
         noFiles={!props.cwd || isScratch(props.cwd)}
         above={props.above}
         disabled={props.disabled}
-        placeholder={comments().length ? 'Anything to add to your comments? Optional' : state.running ? 'Queue a message' : 'Message Claude'}
+        placeholder={comments().length ? 'Anything to add to your comments? Optional' : (suggestion() ?? (state.running ? 'Queue a message' : 'Message Claude'))}
         onInput={edit}
         onSubmit={submit}
         onPaste={(e) => {
@@ -269,6 +287,9 @@ export function Composer(props: {
           if (e.key === 'Escape' && props.working) return (props.chat.interrupt(), true)
           // Each subagent and command has its own button; this sends every one at once.
           if (e.key === 'b' && e.ctrlKey && !e.metaKey && props.canBackground()) return (props.chat.background(), true)
+          // Tab takes the guess in to edit before sending.
+          const guess = suggestion()
+          if (e.key === 'Tab' && !e.shiftKey && guess) return (replace(guess, true), true)
           return false
         }}
         class="max-h-[calc(10lh+0.875rem)] min-h-[calc(2lh+0.875rem)] overflow-y-auto px-4 pt-3.5 text-message leading-relaxed pointer-coarse:text-base"
@@ -356,7 +377,11 @@ export function Composer(props: {
           <Show
             when={props.working && !hasInput()}
             fallback={
-              <IconButton onClick={submit} disabled={!hasInput() || uploading().length > 0} title={uploading().length ? 'Waiting for files to upload' : 'Send (Enter)'}>
+              <IconButton
+                onClick={submit}
+                disabled={(!hasInput() && !suggestion()) || uploading().length > 0}
+                title={uploading().length ? 'Waiting for files to upload' : suggestion() ? 'Send the suggestion (Enter)' : 'Send (Enter)'}
+              >
                 <ArrowUp class="size-4" />
               </IconButton>
             }

@@ -574,6 +574,8 @@ export interface LiveState extends ChatStatus {
   checking: string[]
   background: BackgroundTask[]
   queued: QueuedMessage[]
+  /** What Claude Code guesses the user will say next, while the chat waits on them. */
+  suggestion?: string
 }
 
 /** What a browser can ask of a chat's live process. The hub passes each on to the runner the chat is on as it is. */
@@ -739,6 +741,8 @@ export type ServerEvent =
   | { type: 'queued'; sessionId: string; messages: QueuedMessage[] }
   /** The background tasks running now; replaces the previous set. */
   | { type: 'background'; sessionId: string; tasks: BackgroundTask[] }
+  /** A guess at the next message, or none once it's stale. */
+  | { type: 'suggestion'; sessionId: string; suggestion?: string }
   /** The chat's context window after its latest turn; sent after each one and on subscribe. */
   | { type: 'context'; sessionId: string; usage: ContextUsage }
   /** Plan limits; sent on connect and whenever they're read again. */

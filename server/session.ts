@@ -100,6 +100,9 @@ export class LiveSession {
   private agents = new Map<string, Agent>()
   /** Started from the chat itself and running now. They outlive the turn that started them. */
   private background: BackgroundTask[] = []
+  private suggestion?: string
+  /** The turn was stopped: Claude Code still guesses what's next, but the user just said what isn't. */
+  private interrupted = false
   private tools: SessionTools
   /** Context already shown with a message that Claude Code hasn't taken in yet, so it isn't shown twice. */
   private shownContext?: Promise<string | undefined>
@@ -195,6 +198,7 @@ export class LiveSession {
       checking: this.checks.ids(),
       background: this.background,
       queued: this.outbox.list(),
+      suggestion: this.suggestion,
     }
   }
 
@@ -212,6 +216,7 @@ export class LiveSession {
       message: { role: 'user' as const, content: pastes.length || images.length ? blocks : text },
     }
     if (!this.queue.push(message)) return false
+    this.suggest(undefined)
     if (this.running) {
       // Claude Code holds it until its next break; it joins the transcript once it's taken in, and can be withdrawn until then.
       this.outbox.hold({ id: message.uuid, text, pastes, images, message: message as unknown as WireMessage })
@@ -284,6 +289,8 @@ export class LiveSession {
 
   async interrupt(): Promise<void> {
     this.permissions.interrupt()
+    this.interrupted = true
+    this.suggest(undefined)
     await this.agent.interrupt().catch(() => {})
   }
 
@@ -361,6 +368,8 @@ export class LiveSession {
       // A turn cut off before its result is still Claude's doing.
       if (this.running) this.gitMarked = markGit(this.id, this.cwd)
       this.queue.close()
+      // Tabs open on it would keep showing it, and ones opened later wouldn't.
+      this.suggest(undefined)
       // Ended before it was ready, so the steps go: a hook that failed stays in the chat, saying why.
       for (const { hook, error } of this.worktreeSetup?.failures() ?? []) this.record({ type: 'hook_error', uuid: randomUUID(), hook, error, timestamp: new Date().toISOString() })
       this.makingWorktree = false
@@ -456,6 +465,8 @@ export class LiveSession {
       }
     }
     if (msg.type === 'system' && msg.subtype === 'task_notification') this.bash.taskEnded(msg.task_id)
+    // It comes after the turn's result; a turn that's started since, or a queued message about to start one, makes it stale.
+    if (msg.type === 'prompt_suggestion' && !this.running && !this.interrupted && !this.hasQueued) this.suggest(msg.suggestion.trim() || undefined)
     if (msg.type === 'result') {
       this.endForegroundAgents()
       this.bash.finishAll()
@@ -477,6 +488,12 @@ export class LiveSession {
       this.setRunning(false)
       this.onTurnEnd()
     } else if (msg.type === 'assistant') this.setRunning(true)
+  }
+
+  private suggest(suggestion: string | undefined): void {
+    if (suggestion === this.suggestion) return
+    this.suggestion = suggestion
+    this.emit({ type: 'suggestion', sessionId: this.id, suggestion })
   }
 
   /** Its subagents running now, each by the call that first started it. */
@@ -523,6 +540,10 @@ export class LiveSession {
     if (!running && !this.busy) this.idleTimer = setTimeout(() => this.close(), IDLE_CLOSE_MS)
     if (running === this.running) return
     this.running = running
+    if (running) {
+      this.interrupted = false
+      this.suggest(undefined)
+    }
     this.noteWorking()
     this.emitStatus()
     this.onChange()

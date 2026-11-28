@@ -64,6 +64,8 @@ export interface ChatState {
   queued: QueuedMessage[]
   /** Waiting on files to get to the chat's machine. */
   sending: SendingMessage[]
+  /** What Claude Code guesses the user will say next, while it waits on them. */
+  suggestion?: string
   /** How full the context window is; absent until Claude Code has said. */
   context?: ContextUsage
   error: string | null
@@ -102,10 +104,14 @@ function apply(state: ChatState, event: ServerEvent, stream: Stream): void {
       state.background = event.background
       state.queued = event.queued
       state.sending = event.sending
+      state.suggestion = event.suggestion
       state.partial = null
       break
     case 'background':
       state.background = event.tasks
+      break
+    case 'suggestion':
+      state.suggestion = event.suggestion
       break
     case 'draft': {
       const { type, sessionId, ...change } = event

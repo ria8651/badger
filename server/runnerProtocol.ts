@@ -386,6 +386,7 @@ export const SESSION_EVENTS = [
   'status',
   'queued',
   'background',
+  'suggestion',
   'permission_request',
   'permission_resolved',
   'error',
@@ -469,6 +470,7 @@ export const RUNNER_REPLIES = {
       checking: z.array(z.string()),
       background: z.array(z.looseObject({})),
       queued: z.array(queuedMessage.loose()),
+      suggestion: z.string().optional(),
     })
     .loose()
     .nullable(),

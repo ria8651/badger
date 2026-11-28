@@ -57,6 +57,8 @@ export function sdkOptions(o: {
     agentProgressSummaries: true,
     // Each task has its own Stop, so stopping the turn leaves background work running.
     perTaskStopAffordance: true,
+    // A guess at the next message after each turn, shown in the empty composer.
+    promptSuggestions: true,
     systemPrompt: { type: 'preset', preset: 'claude_code' },
     settingSources: ['user', 'project', 'local'],
     // New worktrees branch from the checkout's HEAD, not origin's: chats merge back into the local branch,
