@@ -41,13 +41,13 @@ const timeout = z.number().min(1).max(600).optional().describe('Seconds to wait 
 
 const RUN_HELP = `Run JavaScript in the page the user has open, and get its result. The code runs as an async function: an expression gives its value, a body can \`return\` one, and \`await\` works. Elements come back as their tag and text, other values as JSON. Helpers in scope:
 - $(sel), $$(sel): querySelector, querySelectorAll (as an array)
-- click(sel|el): a full pointer/mouse click; scrolls it into view first
-- fill(sel|el, text): replace a field's value, in a way React etc. notice
-- press(key, sel?): keydown/keyup; Enter in a form field submits it
+- await click(sel|el): a full pointer/mouse click; scrolls it into view first
+- await fill(sel|el, text): replace a field's value, in a way React etc. notice
+- await press(key, sel?): keydown/keyup; Enter in a form field submits it
 - waitFor(sel|fn, ms?): until it finds something (default 5000ms)
 - text(sel?): innerText of the element, or the whole page
 - sleep(ms)
-This acts on the user's real page: clicking can change their real data.`
+click, fill and press show the user a cursor moving to what you act on, so await each before the next. This acts on the user's real page: clicking can change their real data.`
 
 /** Showing a port's preview. It runs where the port is; the hub tells the browsers. */
 export function openPreviewOp(previews: Previews): Op {

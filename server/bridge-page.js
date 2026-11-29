@@ -126,19 +126,207 @@
     }
   }
 
-  /** A click as a pointer would make it, so handlers listening for pointer or mouse events see one too. */
-  function click(target) {
-    const el = need(target)
-    el.scrollIntoView({ block: 'center', inline: 'center' })
+  // ── Claude's cursor ──
+
+  // So whoever's watching sees what Claude does: its cursor, tagged with its name, moves to what it acts on and
+  // outlines it; a click presses and rings, typing spells out in the tag, keys show as keycaps. It's in the top layer,
+  // above the page's dialogs and popovers, and in a shadow root, out of the page's styles. Screenshots leave it out.
+  // With nobody watching, Claude doesn't wait for it.
+  const CURSOR_ATTR = 'data-badger-cursor'
+  const ACCENT = '#d97757'
+  // A classic arrow, its tip at (2, 2).
+  const ARROW =
+    '<svg class="arrow" width="24" height="24" viewBox="0 0 24 24"><path d="M2 2v17.2l4.6-4.3 3.1 7 3.2-1.4-3.1-6.9h6.4z" fill="currentColor" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>'
+  const CURSOR_CSS = `
+    :host { all: initial !important; position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; margin: 0 !important; padding: 0 !important;
+      border: 0 !important; background: none !important; overflow: visible !important; pointer-events: none !important; z-index: 2147483647 !important; }
+    :host::backdrop { display: none !important; }
+    * { box-sizing: border-box; }
+    .cursor { position: absolute; left: 0; top: 0; color: ${ACCENT}; opacity: 0; transition: opacity 200ms; }
+    .arrow { display: block; margin: -2px 0 0 -2px; transform-origin: 2px 2px; filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / .35)); transition: transform 110ms ease-out; }
+    .cursor.down .arrow { transform: scale(.8); }
+    .tag { position: absolute; left: 14px; top: 20px; display: flex; align-items: center; gap: 3px; max-width: 280px; height: 22px; padding: 0 8px; border-radius: 11px;
+      background: ${ACCENT}; color: #fff; font: 600 12px/22px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; white-space: pre;
+      box-shadow: 0 1px 3px rgb(0 0 0 / .25), inset 0 0 0 1px rgb(255 255 255 / .15); }
+    .text { overflow: hidden; text-overflow: ellipsis; }
+    .caret { flex: none; width: 1.5px; height: 13px; background: currentColor; animation: blink 1s steps(1) infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+    .key { flex: none; min-width: 18px; height: 16px; padding: 0 5px; border-radius: 4px; background: rgb(255 255 255 / .22); box-shadow: inset 0 -1px 0 rgb(0 0 0 / .18);
+      font-size: 11px; line-height: 16px; text-align: center; }
+    .ring { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border: 2px solid ${ACCENT}; border-radius: 50%; background: rgb(217 119 87 / .28); }
+    .outline { position: absolute; left: 0; top: 0; border-radius: 9px; box-shadow: 0 0 0 1.5px ${ACCENT}, 0 0 0 4px rgb(217 119 87 / .18); opacity: 0; transition: opacity 250ms; }
+  `
+  const KEY_LABELS = {
+    Enter: '↵ Enter', Escape: 'Esc', Tab: '⇥ Tab', Backspace: '⌫', Delete: 'Del', ' ': 'Space',
+    ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Meta: '⌘', Shift: '⇧', Alt: '⌥', Control: '⌃',
+  }
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+  const watched = () => document.visibilityState === 'visible'
+  let parts, tagTimer, hideTimer, outlineTimer
+  let at = null
+
+  function overlay() {
+    if (parts?.host.isConnected) return parts
+    // Its own tag, so the page's styles for divs don't reach it.
+    const host = document.createElement('badger-cursor')
+    host.setAttribute(CURSOR_ATTR, '')
+    host.setAttribute('aria-hidden', 'true')
+    host.popover = 'manual'
+    const root = host.attachShadow({ mode: 'closed' })
+    const sheet = new CSSStyleSheet()
+    sheet.replaceSync(CURSOR_CSS)
+    root.adoptedStyleSheets = [sheet]
+    root.innerHTML = `<div class="outline"></div><div class="cursor">${ARROW}<div class="tag"></div></div>`
+    document.documentElement.append(host)
+    parts = { host, root, cursor: root.querySelector('.cursor'), tag: root.querySelector('.tag'), outline: root.querySelector('.outline') }
+    nameTag()
+    return parts
+  }
+
+  /** To the front of the top layer, past anything the page has put there since. */
+  function raise() {
+    const { host } = overlay()
+    if (typeof host.showPopover !== 'function') return
+    try {
+      if (host.matches(':popover-open')) host.hidePopover()
+      host.showPopover()
+    } catch {}
+  }
+
+  const span = (className, textContent = '') => Object.assign(document.createElement('span'), { className, textContent })
+
+  /** The tag back to Claude's name. */
+  const nameTag = () => parts.tag.replaceChildren(span('text', 'Claude'))
+
+  /** Shows these in the tag for a while, then the name again. */
+  function say(nodes, ms = 1600) {
+    const { tag } = overlay()
+    tag.replaceChildren(...nodes)
+    clearTimeout(tagTimer)
+    tagTimer = setTimeout(nameTag, ms)
+    linger()
+  }
+
+  /** Moves the cursor to x, y in the viewport, and resolves once it's there. */
+  async function cursorTo(x, y) {
+    if (!watched()) return
+    const { cursor } = overlay()
+    raise()
+    clearTimeout(hideTimer)
+    clearTimeout(tagTimer)
+    nameTag()
+    const from = at ?? { x: x + 60, y: y + 60 }
+    const ms = reducedMotion.matches ? 0 : Math.min(450, 120 + Math.hypot(x - from.x, y - from.y) / 3)
+    cursor.style.transition = 'none'
+    cursor.style.transform = `translate(${from.x}px, ${from.y}px)`
+    cursor.style.opacity = '1'
+    cursor.getBoundingClientRect()
+    cursor.style.transition = `transform ${ms}ms cubic-bezier(.3, .7, .4, 1), opacity 200ms`
+    cursor.style.transform = `translate(${x}px, ${y}px)`
+    at = { x, y }
+    if (ms) await sleep(ms)
+  }
+
+  /** The cursor and outline fade a while after Claude's last action. */
+  function linger() {
+    if (!parts) return
+    clearTimeout(hideTimer)
+    hideTimer = setTimeout(() => {
+      parts.cursor.style.opacity = '0'
+      parts.outline.style.opacity = '0'
+      at = null
+    }, 2500)
+  }
+
+  /** Outlines what Claude's acting on. */
+  function outline(el) {
+    if (!watched()) return
+    clearTimeout(outlineTimer)
     const r = el.getBoundingClientRect()
-    const at = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }
-    const pointer = { ...at, pointerId: 1, pointerType: 'mouse', isPrimary: true }
+    Object.assign(overlay().outline.style, {
+      transform: `translate(${r.x - 5}px, ${r.y - 5}px)`,
+      width: `${r.width + 10}px`,
+      height: `${r.height + 10}px`,
+      opacity: '1',
+    })
+  }
+
+  /** Once Claude's acted: the outline goes, as what it outlined may have too, and the cursor goes back in front of
+   * anything the action put in the top layer, like a dialog. */
+  function acted() {
+    if (!parts) return
+    requestAnimationFrame(raise)
+    clearTimeout(outlineTimer)
+    outlineTimer = setTimeout(() => (parts.outline.style.opacity = '0'), 600)
+  }
+
+  /** The arrow presses, and a ring spreads from its tip. */
+  function pressDown(x, y) {
+    if (!watched()) return
+    const { root, cursor } = overlay()
+    raise()
+    cursor.classList.add('down')
+    setTimeout(() => cursor.classList.remove('down'), 140)
+    const ring = document.createElement('div')
+    ring.className = 'ring'
+    ring.style.left = `${x}px`
+    ring.style.top = `${y}px`
+    root.append(ring)
+    ring
+      .animate([{ transform: 'scale(.2)', opacity: 1 }, { transform: 'scale(1)', opacity: 0.9, offset: 0.5 }, { transform: 'scale(1.1)', opacity: 0 }], { duration: 600, easing: 'cubic-bezier(.2, .6, .3, 1)' })
+      .finished.finally(() => ring.remove())
+    linger()
+  }
+
+  /** Spells text out in the tag behind a caret, and resolves once it's all there. */
+  async function typeOut(text) {
+    if (!watched()) return
+    const shown = span('text')
+    say([shown, span('caret')], 60_000)
+    const ms = reducedMotion.matches ? 0 : Math.min(700, text.length * 30)
+    const start = performance.now()
+    for (;;) {
+      const done = ms && watched() ? Math.min(1, (performance.now() - start) / ms) : 1
+      shown.textContent = text.slice(0, Math.ceil(done * text.length))
+      if (done === 1) break
+      await sleep(16)
+    }
+    clearTimeout(tagTimer)
+    tagTimer = setTimeout(nameTag, 1200)
+  }
+
+  function keycap(key) {
+    if (watched()) say([span('key', KEY_LABELS[key] ?? (key.length === 1 ? key.toUpperCase() : key))])
+  }
+
+  /** Brings el into view, outlines it and moves the cursor to its middle, which is returned: where it is once the cursor gets there. */
+  async function reach(el, scroll = true) {
+    if (scroll) el.scrollIntoView({ block: 'center', inline: 'center' })
+    const middle = () => {
+      const r = el.getBoundingClientRect()
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+    }
+    outline(el)
+    const { x, y } = middle()
+    await cursorTo(x, y)
+    outline(el)
+    return middle()
+  }
+
+  /** A click as a pointer would make it, so handlers listening for pointer or mouse events see one too. */
+  async function click(target) {
+    const el = need(target)
+    const { x, y } = await reach(el)
+    pressDown(x, y)
+    const mouse = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, clientX: x, clientY: y }
+    const pointer = { ...mouse, pointerId: 1, pointerType: 'mouse', isPrimary: true }
     el.dispatchEvent(new PointerEvent('pointerdown', pointer))
-    el.dispatchEvent(new MouseEvent('mousedown', at))
+    el.dispatchEvent(new MouseEvent('mousedown', mouse))
     el.focus?.()
     el.dispatchEvent(new PointerEvent('pointerup', pointer))
-    el.dispatchEvent(new MouseEvent('mouseup', at))
-    el.dispatchEvent(new MouseEvent('click', at))
+    el.dispatchEvent(new MouseEvent('mouseup', mouse))
+    el.dispatchEvent(new MouseEvent('click', mouse))
+    acted()
     return el
   }
 
@@ -146,9 +334,11 @@
    * Types text into a field, replacing what's there. The value goes in through
    * the element's own setter, so frameworks that track it (React) see the change.
    */
-  function fill(target, text) {
+  async function fill(target, text) {
     const el = need(target)
+    await reach(el)
     el.focus()
+    await typeOut(el.type === 'password' ? '•'.repeat(Math.min(text.length, 12)) : text.length > 40 ? `${text.slice(0, 40)}…` : text)
     if (el.isContentEditable) {
       el.textContent = text
     } else {
@@ -157,16 +347,21 @@
     }
     el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: text }))
     el.dispatchEvent(new Event('change', { bubbles: true }))
+    acted()
     return el
   }
 
   /** Presses a key on the focused element, or target. Enter in a form's field submits it, as a real one would. */
-  function press(key, target) {
+  async function press(key, target) {
     const el = target ? need(target) : document.activeElement ?? document.body
+    if (target) await reach(el)
+    else if (!at && el !== document.body && watched()) await reach(el, false)
+    keycap(key)
     const init = { key, bubbles: true, cancelable: true, composed: true }
     const go = el.dispatchEvent(new KeyboardEvent('keydown', init))
     el.dispatchEvent(new KeyboardEvent('keyup', init))
     if (go && key === 'Enter' && el instanceof HTMLInputElement && el.form) el.form.requestSubmit()
+    acted()
     return el
   }
 
@@ -198,6 +393,7 @@
     return domToPng(el, {
       scale: Math.min(devicePixelRatio, 2),
       timeout: 10_000,
+      filter: (node) => !(node instanceof Element && node.hasAttribute(CURSOR_ATTR)),
       ...(viewport
         ? { width: innerWidth, height: innerHeight, style: { transform: `translate(${-scrollX}px, ${-scrollY}px)` } }
         : {}),
