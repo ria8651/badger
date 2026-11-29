@@ -8,7 +8,8 @@
     "remote": "tsx server/remote.ts",
     "typecheck": "tsc --noEmit",
     "app:dev": "tauri dev",
-    "app:build": "node scripts/build-app.mjs"
+    "app:build": "node scripts/build-app.mjs",
+    "app:test": "node scripts/app-test.mjs"
   },
   "type": "module",
   "dependencies": {

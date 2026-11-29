@@ -6,6 +6,8 @@ mod config;
 mod connection;
 #[cfg(debug_assertions)]
 mod drive;
+#[cfg(feature = "driver")]
+mod driver;
 mod frames;
 mod node;
 mod notification;
@@ -48,6 +50,8 @@ fn main() {
             updater::start(app.handle());
             #[cfg(debug_assertions)]
             drive::start(app.handle());
+            #[cfg(feature = "driver")]
+            driver::start(app.handle());
             Ok(())
         })
         .on_menu_event(connection::on_menu)
