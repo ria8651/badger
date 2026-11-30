@@ -1,4 +1,4 @@
-import { For, Index, Show, createSignal, onCleanup, type JSX } from 'solid-js'
+import { For, Index, Show, createEffect, createSignal, onCleanup, type JSX } from 'solid-js'
 import { BookOpen, Bot, Check, ChevronRight, CircleAlert, Columns3, FileText, GitBranch, KeyRound, MessageSquare, Scissors, Webhook, X } from '../icons'
 import { blockquote, type SentComment } from '../../shared/comments.ts'
 import type { CardContext } from '../../shared/cardContext.ts'
@@ -12,7 +12,7 @@ import { Attachments, type ContextChip } from '../components/Attachments.tsx'
 import { Markdown } from '../components/Markdown.tsx'
 import { PathLink } from '../components/PathLink.tsx'
 import { PromptText } from '../components/PromptChip.tsx'
-import { Disclosure, splitSkill } from '../components/ToolCard.tsx'
+import { Disclosure, revealingId, splitSkill } from '../components/ToolCard.tsx'
 import { LiveDot, compact, plural } from '../components/ui.tsx'
 import { duration, type Chip, type Item } from './model.ts'
 
@@ -292,6 +292,8 @@ export function CardContextBadge(props: { context: CardContext }) {
  * its padding into the margin so the text lines up with Claude's. Children go beside it, e.g. a queued one's buttons.
  */
 export function UserMessage(props: {
+  /** Its message's uuid, to be found by, e.g. to go to a match of a search in it, which unclamps it. */
+  id?: string
   text: string
   /** It was a slash command Claude Code ran, so its first word shows as one. */
   command?: boolean
@@ -315,8 +317,9 @@ export function UserMessage(props: {
   const [overflows, setOverflows] = createSignal(false)
   const [expanded, setExpanded] = createSignal(false)
   const clamped = () => overflows() && !expanded()
+  createEffect(() => props.id && revealingId() === props.id && setExpanded(true))
   return (
-    <div class={`flex items-center justify-start gap-1 ${props.class ?? 'mt-8 mb-4 first:mt-0'}`}>
+    <div data-id={props.id} class={`flex items-center justify-start gap-1 ${props.class ?? 'mt-8 mb-4 first:mt-0'}`}>
       <div class="-ml-4 max-w-[80%] min-w-0 bg-surface rounded-2xl px-4 py-2.5 text-message leading-relaxed">
         <Show when={props.to}>
           <div class="mb-1 flex min-w-0 items-center gap-1 text-xs text-fg-3">
@@ -363,9 +366,9 @@ export function UserMessage(props: {
   )
 }
 
-export function Thinking(props: { text: string; live?: boolean }) {
+export function Thinking(props: { id?: string; text: string; live?: boolean }) {
   return (
-    <Disclosure label={props.live ? 'Thinking' : 'Thought'} trailing={props.live && <LiveDot />} live={props.live}>
+    <Disclosure id={props.id} label={props.live ? 'Thinking' : 'Thought'} trailing={props.live && <LiveDot />} live={props.live}>
       <div class="text-ui leading-relaxed whitespace-pre-wrap text-fg-2">{props.text}</div>
     </Disclosure>
   )

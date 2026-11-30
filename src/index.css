@@ -579,3 +579,7 @@ a.prompt-url:hover { text-decoration-color: currentColor; }
 .prompt-fence-end, code.prompt-fence { padding-bottom: 0.4em; border-bottom-left-radius: var(--radius-lg); border-bottom-right-radius: var(--radius-lg); }
 code.prompt-fence { margin: 0.3em 0; overflow-x: auto; }
 .prompt-fence-mark { color: var(--color-fg-3); }
+
+/* Finding in a chat (src/transcript/find.ts): every match, and the one gone to. */
+::highlight(find) { background-color: color-mix(in srgb, var(--color-accent) 22%, transparent); }
+::highlight(find-current) { background-color: color-mix(in srgb, var(--color-accent) 55%, transparent); color: var(--color-fg); }
