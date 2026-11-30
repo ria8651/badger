@@ -1,9 +1,9 @@
-import { For, Show, createEffect, createMemo, createSignal, on, onMount, untrack, type Accessor, type JSX } from 'solid-js'
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type Accessor, type JSX } from 'solid-js'
 import { FolderX, MonitorOff, Pencil, ScrollText, WifiOff, X } from '../icons'
 import { NO_ATTACHMENTS, type DraftAttachments, type PermissionMode, type QueuedMessage, type StartAt } from '../../shared/protocol.ts'
 import { api, connected } from '../api.ts'
 import { cardWorktreeName, isScratch, worktreeOf } from '../folders.ts'
-import { diffView, filesView, openFile, openFiles, openTerminal, openView, planView, setFileMode, setFilesMode, viewKey, viewShown, wide } from '../layout.ts'
+import { diffView, filesView, mac, openFile, openFiles, openTerminal, openView, planView, setFileMode, setFilesMode, viewKey, viewShown, wide } from '../layout.ts'
 import { OpenFile, expandHome, useOpenFile } from '../fileLinks.ts'
 import { FileBrowser } from './FileBrowser.tsx'
 import { FileView, openingMode } from './FileView.tsx'
@@ -35,13 +35,14 @@ import { Transcript } from './Transcript.tsx'
 import { AgentConversation, OpenNested, TaskPane, type Agent } from '../transcript/agents.tsx'
 import { AttachmentPane, attachmentOf } from '../transcript/attachments.tsx'
 import { BtwPane } from './Btw.tsx'
-import { TranscriptIndex, createIndex } from '../transcript/context.ts'
-import { within, type Index } from '../transcript/model.ts'
+import { NONE, TranscriptIndex, createIndex } from '../transcript/context.ts'
+import { buildView, within, type Index } from '../transcript/model.ts'
 import { NestedPane } from './NestedPane.tsx'
 import { UserMessage, WorktreeProgress, commentChip } from '../transcript/items.tsx'
 import { splitComments } from '../../shared/comments.ts'
 import { Workspace, type ChatPanes } from './Workspace.tsx'
-import { Loading, Notice, PaneBar, Segmented, touch } from './ui.tsx'
+import { Loading, Notice, PaneBar, Segmented, modalOpen, touch } from './ui.tsx'
+import { FindBar } from './FindBar.tsx'
 
 export function Chat(props: {
   sessionId: string
@@ -156,6 +157,7 @@ export function Chat(props: {
   let content!: HTMLDivElement
   let bottom!: HTMLDivElement
   let scroller!: HTMLDivElement
+  let pane!: HTMLDivElement
   onMount(() => {
     // On a phone, focusing would put the keyboard over the chat you came to read.
     if (!touch.matches) composer?.focus()
@@ -259,6 +261,30 @@ export function Chat(props: {
       revealed()
     })
   }
+
+  /** Finding text in the conversation; while it's open, how to put the cursor back in its bar. */
+  const [searching, setSearching] = createSignal(false)
+  let focusFind: (() => void) | undefined
+  /** What a search looks in: the conversation as drawn, built only while there's a search. */
+  const findItems = createMemo(() => (searching() ? buildView(index().groups.get('') ?? NONE, false) : { items: [], promptIds: new Map() }))
+  const closeFind = () => {
+    setSearching(false)
+    if (!touch.matches) composer?.focus()
+  }
+  // Cmd+F (Ctrl+F elsewhere) finds in the chat the cursor's in, or the page's own chat when it's in none; anywhere else,
+  // e.g. a terminal or a file, it's theirs. A subagent shown as a chat, and a review in place of the chat, have none.
+  const onFindKey = (e: KeyboardEvent) => {
+    if (e.key.toLowerCase() !== 'f' || !(mac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey || modalOpen()) return
+    if (props.host || reviewing() || !state.messages.length || !pane.offsetParent) return
+    const active = document.activeElement
+    const free = !active || active === document.body
+    if (!(free ? !props.embedded : active.closest('[data-chat]') === pane)) return
+    e.preventDefault()
+    if (searching()) focusFind?.()
+    else setSearching(true)
+  }
+  window.addEventListener('keydown', onFindKey)
+  onCleanup(() => window.removeEventListener('keydown', onFindKey))
 
   /** Open a subagent or background task in a panel beside the chat. */
   const openTask = (toolUseId: string) => {
@@ -521,7 +547,7 @@ export function Chat(props: {
     // Links to files in what it shows open them beside it.
     <OpenFile.Provider value={files}>
     <CommentsContext.Provider value={comments}>
-    <div class="flex h-full min-w-0 flex-1 flex-col">
+    <div ref={pane} data-chat class="flex h-full min-w-0 flex-1 flex-col">
       {/* One header on narrow screens: the page's bar above the chat's own row, divided only below. */}
       <Show when={!props.embedded}>
         <div class={`md:contents ${cwd() ? '' : 'border-b border-line'}`}>{props.bar}</div>
@@ -565,6 +591,18 @@ export function Chat(props: {
           </Show>
         </Show>
       </Show>
+      <div class={`relative flex min-h-0 flex-1 flex-col ${reviewing() && !props.embedded ? 'hidden' : ''}`}>
+      <Show when={searching()}>
+        <FindBar
+          content={content}
+          scroller={scroller}
+          items={findItems}
+          index={index}
+          onReady={(focus) => (focusFind = focus)}
+          onJump={sticky.unpin}
+          onClose={closeFind}
+        />
+      </Show>
       <div
         ref={(el) => {
           scroller = el
@@ -573,7 +611,7 @@ export function Chat(props: {
         onScroll={sticky.onScroll}
         onWheel={sticky.onWheel}
         // A size container, so prompts above the composer can fit this pane rather than the window.
-        class={`min-h-0 flex-1 overflow-y-auto [container-type:size] [overflow-anchor:none] ${reviewing() && !props.embedded ? 'hidden' : ''}`}
+        class="min-h-0 flex-1 overflow-y-auto [container-type:size] [overflow-anchor:none]"
       >
         {/* One column for the transcript and the composer. Its padding leaves room for your messages and the
             composer to hang out by their own padding, so the text in them lines up with Claude's. */}
@@ -802,6 +840,7 @@ export function Chat(props: {
             </div>
           </div>
         </div>
+      </div>
       </div>
     </div>
     </CommentsContext.Provider>

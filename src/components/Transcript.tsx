@@ -136,7 +136,7 @@ export function Messages(props: TranscriptProps & { nested?: boolean; folded?: b
       <Disclosure
         live={(live() && following()) || (!!p.work && watched().has(p.work))}
         onToggle={(open) => live() && setFollowing(open)}
-        holds={(id) => items().some((i) => i.kind === 'tool' && (i.id === id || within(index(), id, i.id)))}
+        holds={(id) => items().some((i) => ((i.kind === 'tool' || i.kind === 'thinking') && i.id === id) || (i.kind === 'tool' && within(index(), id, i.id)))}
         label={live() ? 'Working' : steps() ? 'Worked' : 'Thought'}
         detail={live() ? activity(items()) : steps() ? plural(steps(), 'step') : ''}
         trailing={
@@ -171,6 +171,7 @@ export function Messages(props: TranscriptProps & { nested?: boolean; folded?: b
         const open = () => (!props.nested && id ? props.onOpenAttachment : undefined)
         return (
           <UserMessage
+            id={props.nested ? undefined : id}
             text={item.text}
             command={item.command}
             to={item.to}
@@ -191,7 +192,7 @@ export function Messages(props: TranscriptProps & { nested?: boolean; folded?: b
           </div>
         )
       case 'thinking':
-        return <Thinking text={item.text} />
+        return <Thinking id={item.id} text={item.text} />
       case 'tool': {
         const child = props.children?.[item.id]
         if (child) return <ChildRun id={item.id} sessionId={child} name={item.name} result={index().results.get(item.id)} />

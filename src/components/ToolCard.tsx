@@ -1,4 +1,4 @@
-import { For, Index, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from 'solid-js'
+import { For, Index, Match, Show, Switch, createContext, createEffect, createMemo, createSignal, on, onCleanup, useContext, type JSX } from 'solid-js'
 import { resolvePath, useOpenFile } from '../fileLinks.ts'
 import { PathLink } from './PathLink.tsx'
 import { highlightWhenSeen, highlighted, languageOf } from '../highlight.ts'
@@ -265,6 +265,19 @@ export function revealed(): void {
   setRevealing(undefined)
 }
 
+/** The id of the row being shown, for rows that open some other way than a Disclosure, e.g. a long prompt unclamping. */
+export const revealingId = () => revealing()?.id
+
+/** The row a Disclosure's contents are in, by its id, for what's in it to know which row it's in. */
+const RowId = createContext<string>()
+
+/** A row whose cut-off outputs show in full, e.g. for a match of a search past where one's cut off. */
+const [unclipped, setUnclipped] = createSignal<{ id: string }>()
+
+export function showAllIn(id: string): void {
+  setUnclipped({ id })
+}
+
 /**
  * A quiet, expandable row: label, detail, trailing status. Shared by tool calls
  * and thinking so everything Claude does between replies reads the same way.
@@ -338,7 +351,9 @@ export function Disclosure(props: {
         <ChevronRight class={`size-3.5 shrink-0 text-fg-3 transition-transform ${open() ? 'rotate-90' : ''}`} />
       </button>
       <Show when={open()} fallback={props.peek && <div class="mt-1 mb-2 pl-4">{props.peek}</div>}>
-        <div class="mt-1 mb-2 space-y-2 pl-4">{props.children}</div>
+        <div class="mt-1 mb-2 space-y-2 pl-4">
+          <RowId.Provider value={props.id}>{props.children}</RowId.Provider>
+        </div>
       </Show>
     </div>
   )
@@ -686,6 +701,8 @@ export function Pre(props: {
   from?: number
 }) {
   const [full, setFull] = createSignal(false)
+  const row = useContext(RowId)
+  createEffect(() => row !== undefined && unclipped()?.id === row && setFull(true))
   const long = () => props.text.length > LIMIT
   const shown = () => (full() || !long() ? props.text : props.text.slice(0, LIMIT) + '\n…')
   let code!: HTMLElement
