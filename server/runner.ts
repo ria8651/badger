@@ -148,7 +148,7 @@ export class Runner implements RunnerApi {
       () => this.chats,
     )
     this.terminals.on((e) => {
-      if (e.type === 'terminals') this.emit({ type: 'terminals', terminals: e.terminals })
+      if (e.type === 'terminals') this.emit({ type: 'terminals', terminals: e.terminals, stale: this.terminals.stale })
       else this.emit({ type: 'term_output', id: e.id, data: e.data })
     })
   }
@@ -184,7 +184,7 @@ export class Runner implements RunnerApi {
     for (const id of me.chats) this.chats.add(id)
     this.sendLive()
     // Before the PTY host has said hello the list is unknown, not empty; it's sent once it arrives.
-    if (this.terminals.known) this.emit({ type: 'terminals', terminals: this.terminals.terminals })
+    if (this.terminals.known) this.emit({ type: 'terminals', terminals: this.terminals.terminals, stale: this.terminals.stale })
     this.terminals.connect().catch((err) => console.error(err.message))
     this.sync.start()
     return me
@@ -441,6 +441,10 @@ export class Runner implements RunnerApi {
 
   termSnapshot(id: string): Later<string | undefined> {
     return new Later((settle) => this.terminals.snapshot(id, (data) => settle(null, data)))
+  }
+
+  termRestartHost() {
+    return this.terminals.restartHost()
   }
 
   /** Where the file browser starts: the user's home, which the workspace is usually in. */

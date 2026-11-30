@@ -128,6 +128,15 @@ export class HubTerminals {
       ],
       [
         'POST',
+        '/api/terminals/host/restart',
+        async (req) => {
+          const { machine } = await req.json()
+          await this.machines.fromRequest(machine).remote.termRestartHost()
+          return [204, null]
+        },
+      ],
+      [
+        'POST',
         /^\/api\/terminals\/([a-z0-9-]+\.[0-9a-f]+)\/restart$/,
         listed(async (t) => [200, this.upsert(t.runner, await t.runner.remote.termRestart(t.id))]),
       ],

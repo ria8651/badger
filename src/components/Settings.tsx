@@ -5,6 +5,7 @@ import type { Machine, QuickAction } from '../../shared/protocol.ts'
 import { api } from '../api.ts'
 import { quickActions, saveQuickActions } from '../actions.ts'
 import { machines } from '../machines.ts'
+import { terminals } from '../terminals.ts'
 import { Appearance, Theme } from './Appearance.tsx'
 import { Button, Menu, inputClass, ltr, noteClass, plural, Dialog, DialogTitle } from './ui.tsx'
 
@@ -296,6 +297,11 @@ interface Setup {
   connected: boolean
 }
 
+/** What a runner's menu asks to confirm. */
+type Action = 'token' | 'remove' | 'terminals'
+
+const failed: Record<Action, string> = { token: 'make a new token for', remove: 'remove', terminals: 'restart the terminals on' }
+
 function Runners() {
   // Runners connect where this page is; in development Vite passes /runner on to the server.
   const hubUrl = location.origin
@@ -303,7 +309,7 @@ function Runners() {
   const [error, setError] = createSignal<string>()
   const [adding, setAdding] = createSignal(false)
   const [setup, setSetup] = createSignal<Setup>()
-  const [confirming, setConfirming] = createSignal<{ id: string; action: 'token' | 'remove' }>()
+  const [confirming, setConfirming] = createSignal<{ id: string; action: Action }>()
   const [acting, setActing] = createSignal(false)
   const [renaming, setRenaming] = createSignal<string>()
   const [copied, setCopied] = createSignal(false)
@@ -383,13 +389,14 @@ function Runners() {
     setError()
     try {
       if (c.action === 'token') issue(await api.resetMachineToken(m.id))
+      else if (c.action === 'terminals') await api.restartTerminalHost(m.id)
       else {
         await api.removeMachine(m.id)
         if (setup()?.machine.id === m.id) setSetup()
       }
       setConfirming()
     } catch (e) {
-      setError(`Couldn’t ${c.action === 'token' ? 'make a new token for' : 'remove'} ${m.name}: ${(e as Error).message}`)
+      setError(`Couldn’t ${failed[c.action]} ${m.name}: ${(e as Error).message}`)
     } finally {
       setActing(false)
     }
@@ -418,6 +425,18 @@ function Runners() {
       : m.lastSeen
         ? `Last seen ${ago(now() - m.lastSeen)}`
         : 'Waiting to connect…'
+
+  /** Its menu: restarting terminals needs it online, and the hub's own has no token and can't be removed. */
+  const actions = (m: Machine): { action: Action; label: string; description?: string; tone?: 'danger' }[] => [
+    ...(m.online ? [{ action: 'terminals' as const, label: 'Restart terminals…', description: 'Close them all and start the process they run in again' }] : []),
+    ...(m.local
+      ? []
+      : [
+          { action: 'token' as const, label: 'New token…', description: 'Get a command to connect it again' },
+          { action: 'remove' as const, label: 'Remove…', tone: 'danger' as const },
+        ]),
+  ]
+  const terminalsOn = (m: Machine) => terminals().filter((t) => t.machine === m.id).length
 
   const dot = (m: Machine) => (m.error ? 'bg-danger' : m.online ? 'bg-ok' : 'bg-fg-3')
   const isLaptop = (m: Machine) => m.platform === 'darwin' || m.platform === 'win32'
@@ -526,16 +545,13 @@ function Runners() {
 
                     <span class="hidden shrink-0 text-right text-xs text-fg-3 sm:block">{status(m())}</span>
 
-                    <Show when={!m().local} fallback={<span class="w-7 shrink-0 pointer-coarse:w-9" />}>
+                    <Show when={actions(m()).length} fallback={<span class="w-7 shrink-0 pointer-coarse:w-9" />}>
                       <Menu
                         title="More"
                         placement="bottom"
                         class="right-0 left-auto! w-64"
-                        items={[
-                          { label: 'New token…', description: 'Get a command to connect it again' },
-                          { label: 'Remove…', tone: 'danger' },
-                        ]}
-                        onPick={(i) => setConfirming({ id, action: i === 0 ? 'token' : 'remove' })}
+                        items={actions(m())}
+                        onPick={(i) => setConfirming({ id, action: actions(m())[i].action })}
                         triggerClass={(open) =>
                           `grid size-7 shrink-0 place-items-center rounded-button-md transition-colors hover:bg-surface hover:text-fg pointer-coarse:size-9 ${
                             open ? 'bg-surface text-fg' : 'text-fg-3'
@@ -553,7 +569,20 @@ function Runners() {
                     </p>
                   </Show>
 
-                  <Show when={confirming()?.id === id && confirming()}>
+                  <Show when={m().online && m().terminalsStale}>
+                    <p class="mt-2 ml-8 flex items-start gap-1.5 text-xs text-fg-2">
+                      <TriangleAlert class="mt-px size-3.5 shrink-0 text-accent" />
+                      <span class="min-w-0">
+                        Its terminals run in a process from another version of Badger, which works differently, until they’re restarted.{' '}
+                        <button type="button" onClick={() => setConfirming({ id, action: 'terminals' })} class="text-fg underline underline-offset-2">
+                          Restart terminals…
+                        </button>
+                      </span>
+                    </p>
+                  </Show>
+
+                  {/* Restarting terminals needs the machine online. */}
+                  <Show when={confirming()?.id === id && (confirming()!.action !== 'terminals' || m().online) && confirming()}>
                     {(c) => (
                       <div
                         class="mt-3 rounded-lg border border-edge bg-surface/50 p-3 sm:ml-8"
@@ -563,11 +592,19 @@ function Runners() {
                           setConfirming()
                         }}
                       >
-                        <p class="text-ui font-medium text-fg">{c().action === 'token' ? `Make a new token for ${m().name}?` : `Remove ${m().name}?`}</p>
+                        <p class="text-ui font-medium text-fg">
+                          {c().action === 'token'
+                            ? `Make a new token for ${m().name}?`
+                            : c().action === 'terminals'
+                              ? `Restart the terminals on ${m().name}?`
+                              : `Remove ${m().name}?`}
+                        </p>
                         <p class="mt-1 text-xs leading-relaxed text-fg-2">
                           {c().action === 'token'
                             ? 'Its old token stops working at once, so its runner disconnects until it’s restarted with the new command. Its chats stay.'
-                            : 'It’s disconnected and its token stops working. Its chats stay readable but can never run again: adding the machine again makes a new runner.'}
+                            : c().action === 'terminals'
+                              ? `${terminalsOn(m()) ? `Closes ${plural(terminalsOn(m()), 'terminal')} and everything started in ${terminalsOn(m()) === 1 ? 'it' : 'them'}, then starts` : 'Starts'} the process terminals run in again, on the code Badger runs now. Use it when they misbehave or after updating Badger.`
+                              : 'It’s disconnected and its token stops working. Its chats stay readable but can never run again: adding the machine again makes a new runner.'}
                         </p>
                         <div class="mt-3 flex justify-end gap-2">
                           <Button ref={(el) => queueMicrotask(() => el.focus())} onClick={() => setConfirming()} class="pointer-coarse:h-10">
@@ -576,8 +613,11 @@ function Runners() {
                           <Show
                             when={c().action === 'remove'}
                             fallback={
-                              <Button primary onClick={act} class="pointer-coarse:h-10">
-                                Make new token
+                              <Button primary disabled={acting()} onClick={act} class="flex items-center gap-1.5 pointer-coarse:h-10">
+                                <Show when={acting()}>
+                                  <Loader2 class="size-3.5 animate-spin" />
+                                </Show>
+                                {c().action === 'terminals' ? 'Restart terminals' : 'Make new token'}
                               </Button>
                             }
                           >

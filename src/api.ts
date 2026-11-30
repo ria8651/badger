@@ -121,6 +121,8 @@ export const api = {
   createTerminal: (spec: { cwd: string; machine?: string; command?: string; cols?: number; rows?: number }) =>
     request<TerminalInfo>('POST', '/api/terminals', spec),
   restartTerminal: (id: string) => request<TerminalInfo>('POST', `/api/terminals/${id}/restart`),
+  /** Closes every terminal on the machine and starts the process they run in again. */
+  restartTerminalHost: (machine: string) => request<void>('POST', '/api/terminals/host/restart', { machine }),
   /** An empty name puts the default back. */
   renameTerminal: (id: string, name: string) => request<TerminalInfo>('PATCH', `/api/terminals/${id}`, { name }),
   closeTerminal: (id: string) => request<void>('DELETE', `/api/terminals/${id}`),

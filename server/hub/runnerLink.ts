@@ -77,6 +77,10 @@ export class RunnerLink implements MachineEvents {
         return
       case 'terminals':
         this.d.tracking.listTerminals(machine.id, event.terminals.map((t) => ({ ...t, id: globalId(machine.id, t.id) })))
+        if (machine.terminalsStale !== event.stale) {
+          machine.terminalsStale = event.stale
+          this.d.machinesChanged()
+        }
         return this.d.terminals.runnerEvent(machine, event)
       case 'term_output':
         this.d.analytics.terminalIo(globalId(machine.id, event.id), 'out', event.data.length)

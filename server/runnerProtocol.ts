@@ -41,7 +41,7 @@ import type { CreateSpec } from './ptyProtocol.ts'
  * Runners and the hub are updated separately, so bump this when either side
  * would misread the other; the hub turns away runners on another version.
  */
-export const RUNNER_PROTOCOL = 12
+export const RUNNER_PROTOCOL = 13
 
 /** Header a runner sends its protocol version in, so a mismatch is caught before the upgrade. */
 export const PROTOCOL_HEADER = 'x-badger-protocol'
@@ -135,8 +135,8 @@ export type RunnerEvent =
   | { type: 'session'; event: ServerEvent }
   /** A turn ended. `queued`: Claude Code holds messages that start the next one, so it isn't really over. */
   | { type: 'turn_end'; sessionId: string; queued: boolean; turns: number }
-  /** Every terminal, with local ids. */
-  | { type: 'terminals'; terminals: TerminalInfo[] }
+  /** Every terminal, with local ids. `stale`: the PTY host speaks another protocol version than the runner, until it restarts. */
+  | { type: 'terminals'; terminals: TerminalInfo[]; stale: boolean }
   | { type: 'term_output'; id: string; data: string }
 
 /** Hub to runner, unasked. Keystrokes don't wait for an answer. */
@@ -212,6 +212,8 @@ export interface RunnerApi {
   termRemove(id: string): Promise<void>
   /** The screen as escape sequences, settled in order with the terminal's output. */
   termSnapshot(id: string): Later<string | undefined>
+  /** Closes every terminal and starts its PTY host again. */
+  termRestartHost(): Promise<void>
 }
 
 export const RUNNER_METHODS = [
@@ -251,6 +253,7 @@ export const RUNNER_METHODS = [
   'termRename',
   'termRemove',
   'termSnapshot',
+  'termRestartHost',
 ] as const satisfies readonly (keyof RunnerApi)[]
 
 /** One file of a chat's transcript: the main one, or a subagent's (`subagents/agent-<id>`). */
@@ -416,7 +419,7 @@ export const RUNNER_EVENT = z.discriminatedUnion('type', [
   // The rest of the event is the chat's own content (messages, prompts), passed on to its viewers as it is.
   z.object({ type: z.literal('session'), event: z.looseObject({ type: z.enum(SESSION_EVENTS), sessionId: chatId }) }),
   z.object({ type: z.literal('turn_end'), sessionId: chatId, queued: z.boolean(), turns: count }),
-  z.object({ type: z.literal('terminals'), terminals: z.array(terminalInfo).max(1000) }),
+  z.object({ type: z.literal('terminals'), terminals: z.array(terminalInfo).max(1000), stale: z.boolean() }),
   z.object({ type: z.literal('term_output'), id: z.string().max(32), data: z.string() }),
 ])
 

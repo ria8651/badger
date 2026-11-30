@@ -95,6 +95,8 @@ export interface Machine {
   lastSeen?: number
   /** Chats working on it now. */
   running: number
+  /** Its terminals run in a process from another version of Badger, which works differently, until that is restarted. */
+  terminalsStale?: boolean
   /** Why the hub last turned its runner away, e.g. a version mismatch. Cleared once it connects. */
   error?: string
   createdAt: number

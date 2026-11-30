@@ -31,6 +31,8 @@ const CALL_TIMEOUT_MS = 10 * 60 * 1000
 export class Connection {
   /** Its live chats, by id. */
   live = new Map<string, LiveInfo>()
+  /** Its PTY host speaks another protocol version than it, as it last said. */
+  terminalsStale = false
 
   constructor(
     readonly id: string,
@@ -132,6 +134,7 @@ export class Machines {
         scratchDir: info?.scratchDir,
         lastSeen: live ? Date.now() : (r.last_seen ?? undefined),
         running: live ? [...live.live.values()].filter((s) => s.running).length : 0,
+        terminalsStale: live?.terminalsStale || undefined,
         error: this.refusals.get(r.id),
         createdAt: r.created_at,
       }

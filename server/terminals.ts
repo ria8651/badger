@@ -8,6 +8,7 @@ import type { TerminalInfo } from '../shared/protocol.ts'
 import { message } from './errors.ts'
 import { Peer, ndjsonLink, type Remote } from './peer.ts'
 import { listeningPorts } from './ports.ts'
+import { signal } from './proc.ts'
 import { PTY_HOST_VERSION, PTY_WIRE, type CreateSpec, type HostCommand, type HostEvent, type PtyHostApi } from './ptyProtocol.ts'
 
 const HOST_SCRIPT = fileURLToPath(new URL('./ptyHost.ts', import.meta.url))
@@ -18,6 +19,12 @@ export type TerminalEvent = { type: 'terminals'; terminals: TerminalInfo[] } | {
 const PORTS_POLL_MS = 2000
 /** The longest a request to the host is waited on. A host on older code never answers one it doesn't know. */
 const CALL_TIMEOUT_MS = 60 * 1000
+/** How long a host being restarted gets to exit before it's killed, and then to go once killed. */
+const HOST_EXIT_MS = 5000
+/** How long closing every terminal gets before the host is taken to be stuck: past ptyHost's kill grace and exit wait. */
+const REMOVE_ALL_MS = 8000
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /**
  * The server's connection to the PTY host (server/ptyHost.ts), starting the
@@ -32,6 +39,12 @@ export class Terminals {
   private listeners = new Set<(e: TerminalEvent) => void>()
   /** The host runs older code than this server, so may not know every request. */
   private outdated = false
+  /** The host speaks another PTY_HOST_VERSION than this server: started by older code, or by newer code since rolled back. */
+  private mismatched = false
+  /** From its hello, or from starting it: a host that never says hello can still be killed. */
+  private hostPid: number | undefined
+  /** Set while restartHost runs. */
+  private restarting: Promise<void> | undefined
   /** Set while an outdated host with no terminals is shutting down so a current one can replace it. */
   private replacing = false
   private readonly socketPath: string
@@ -57,6 +70,11 @@ export class Terminals {
     return this.greeted
   }
 
+  /** The host's protocol isn't this server's, so it behaves as other code did until it's restarted. */
+  get stale(): boolean {
+    return this.mismatched
+  }
+
   /** Listeners run synchronously, in the order the host sent things. */
   on(listener: (e: TerminalEvent) => void): () => void {
     this.listeners.add(listener)
@@ -78,6 +96,7 @@ export class Terminals {
 
   // The host's list broadcasts are throttled; take what a reply says straight away so callers can rely on get().
   async create(spec: CreateSpec): Promise<TerminalInfo> {
+    if (this.restarting) throw new Error('Terminals are restarting; try again in a moment')
     return this.upsert(await (await this.call()).create(spec))
   }
 
@@ -87,6 +106,49 @@ export class Terminals {
 
   async restart(id: string): Promise<TerminalInfo> {
     return this.upsert(await (await this.call()).restart(id))
+  }
+
+  /**
+   * Closes every terminal and starts a new host in place of this one: to put
+   * it on this server's code, or when it's stuck. One that won't go is killed.
+   */
+  restartHost(): Promise<void> {
+    // A second restart while one runs joins it.
+    return (this.restarting ??= this.replaceHost().finally(() => (this.restarting = undefined)))
+  }
+
+  private async replaceHost(): Promise<void> {
+    // One that never says hello is still connected to, and replaced.
+    await Promise.race([this.connect().catch(() => {}), sleep(HOST_EXIT_MS)])
+    const host = this.host
+    const pid = this.hostPid
+    const gone = () => !host || this.host !== host
+    let asked = false
+    if (host) {
+      // Removing kills each terminal's whole tree, which shutting down alone doesn't; a stuck host isn't waited on for long.
+      const removed = Promise.all(this.list.map((t) => this.remove(t.id))).then(
+        () => true,
+        (err) => (console.error('Closing terminals to restart the PTY host failed:', message(err)), false),
+      )
+      if (await Promise.race([removed, sleep(REMOVE_ALL_MS).then(() => false)])) {
+        // The host's own throttled broadcast of the empty list may not get out before it exits.
+        this.setList([])
+        host.emit({ type: 'shutdown' } satisfies HostCommand)
+        asked = true
+      }
+    }
+    // A host that's stuck ignores shutdown, or wasn't asked.
+    if (!(asked && (await this.until(gone))) && !gone() && pid) signal(pid, 'SIGTERM')
+    if (!(await this.until(gone)) && pid) signal(pid, 'SIGKILL')
+    if (!(await this.until(gone))) throw new Error('The PTY host wouldn’t exit')
+    // It removes its socket as it exits; a killed one leaves it for the next host to clear. Something connecting meanwhile starts that host itself.
+    await this.until(() => !existsSync(this.socketPath) || this.ready !== null)
+    await this.connect()
+  }
+
+  private async until(done: () => boolean): Promise<boolean> {
+    for (const deadline = Date.now() + HOST_EXIT_MS; !done() && Date.now() < deadline; ) await sleep(50)
+    return done()
   }
 
   async rename(id: string, name?: string): Promise<TerminalInfo> {
@@ -213,6 +275,7 @@ export class Terminals {
       env: this.env,
       cwd: homedir(),
     })
+    this.hostPid = child.pid
     child.unref()
     closeSync(log)
   }
@@ -227,6 +290,8 @@ export class Terminals {
         (event: HostEvent) => {
           if (event.type !== 'hello') return this.handle(event)
           this.outdated = event.version < PTY_HOST_VERSION
+          this.mismatched = event.version !== PTY_HOST_VERSION
+          this.hostPid = event.pid
           if (event.version !== PTY_HOST_VERSION) {
             if (event.terminals.length === 0) {
               this.replacing = true
@@ -246,8 +311,8 @@ export class Terminals {
           if (this.host !== host) return
           this.host = null
           this.ready = null
-          // open() is already replacing it.
-          if (this.replacing) return
+          // open() or restartHost() is already replacing it.
+          if (this.replacing || this.restarting) return
           // The host died (it never exits while we're connected); start another so terminals can be opened again.
           // The list stays as it was until the new host says hello, rather than telling every browser there are none.
           setTimeout(() => this.connect().catch((err) => console.error(err.message)), 1000)
