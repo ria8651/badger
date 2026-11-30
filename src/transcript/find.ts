@@ -1,5 +1,5 @@
 import { createSignal } from 'solid-js'
-import { resultText, toolLabel } from '../components/ToolCard.tsx'
+import { resultText, toolLabel, toolSummary } from '../components/ToolCard.tsx'
 import type { Index, Item } from './model.ts'
 
 /*
@@ -14,8 +14,19 @@ export type FindMatch = { id: string; n: number }
 export type FindScope = { thinking: boolean; tools: boolean }
 
 const SCOPE_KEY = 'badger.findScope'
-const [findScope, setScopeSignal] = createSignal<FindScope>({ thinking: false, tools: false, ...JSON.parse(localStorage.getItem(SCOPE_KEY) ?? '{}') })
+const storedScope = (): Partial<FindScope> => {
+  try {
+    return JSON.parse(localStorage.getItem(SCOPE_KEY) ?? '{}') ?? {}
+  } catch {
+    return {}
+  }
+}
+const [findScope, setScopeSignal] = createSignal<FindScope>({ thinking: false, tools: false, ...storedScope() })
 export { findScope }
+
+/** The chat whose find bar is open, by a token of its own: one for the page, since the highlights are the page's. */
+const [finder, setFinder] = createSignal<object>()
+export { finder, setFinder }
 
 export function setFindScope(next: FindScope): void {
   setScopeSignal(next)
@@ -38,7 +49,9 @@ function searchable(item: Item, promptId: string | undefined, index: Index, scop
     case 'tool': {
       if (!scope.tools) return
       const result = index.results.get(item.id)
-      return { id: item.id, text: [toolLabel(item.name), ...strings(item.input), result ? resultText(result.content) : ''].join('\n') }
+      // In the order the row draws it, so the nth match here is the nth on the page: its header, then what's in it.
+      const header = [toolLabel(item.name), toolSummary(item.name, item.input)]
+      return { id: item.id, text: [...header, ...strings(item.input), result ? resultText(result.content) : ''].join('\n') }
     }
   }
 }
@@ -61,9 +74,18 @@ export function findMatches(items: Item[], promptIds: Map<Item, string>, index: 
   })
 }
 
-/** A row as it's drawn, by its id: a tool call or thought by its row, a reply by what comments on it go on. */
-export const rowElement = (root: HTMLElement, id: string): HTMLElement | null =>
-  root.querySelector(`[data-id="${CSS.escape(id)}"], [data-comments-on="${CSS.escape(id)}"]`)
+/** The rows drawn, by id: a tool call, thought or prompt by its row, a reply by what comments on it go on. */
+export function drawnRows(root: HTMLElement): Map<string, HTMLElement> {
+  const rows = new Map<string, HTMLElement>()
+  for (const el of root.querySelectorAll<HTMLElement>('[data-id], [data-comments-on]')) {
+    const id = el.dataset.id ?? el.dataset.commentsOn
+    if (id && !rows.has(id)) rows.set(id, el)
+  }
+  return rows
+}
+
+/** Text that isn't what it seems to say, e.g. line numbers in a gutter. */
+const skipped = (node: Node) => (node.parentElement?.closest('.select-none') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
 
 /** Where a search's text is in an element, across the bits of text it's drawn as (highlighted code, formatting). */
 export function rangesIn(el: HTMLElement, query: string): Range[] {
@@ -72,7 +94,7 @@ export function rangesIn(el: HTMLElement, query: string): Range[] {
   const nodes: Text[] = []
   const starts: number[] = []
   let text = ''
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, skipped)
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     nodes.push(node as Text)
     starts.push(text.length)

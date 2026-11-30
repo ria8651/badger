@@ -271,11 +271,13 @@ export const revealingId = () => revealing()?.id
 /** The row a Disclosure's contents are in, by its id, for what's in it to know which row it's in. */
 const RowId = createContext<string>()
 
-/** A row whose cut-off outputs show in full, e.g. for a match of a search past where one's cut off. */
+/** A row whose cut-off outputs are to show in full, e.g. for a match of a search past where one's cut off. */
 const [unclipped, setUnclipped] = createSignal<{ id: string }>()
 
+/** Shows in full the cut-off outputs drawn in a row now; ones drawn later, e.g. as it's folded and opened again, aren't. */
 export function showAllIn(id: string): void {
   setUnclipped({ id })
+  setUnclipped(undefined)
 }
 
 /**

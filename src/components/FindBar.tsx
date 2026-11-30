@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, type Accessor } from 'solid-js'
 import { Brain, ChevronDown, ChevronUp, Wrench, X } from '../icons'
-import { clearHighlight, findMatches, findScope, highlight, rangesIn, rowElement, scrollToRange, setFindScope, type FindMatch } from '../transcript/find.ts'
+import { clearHighlight, drawnRows, findMatches, findScope, highlight, rangesIn, scrollToRange, setFindScope, type FindMatch } from '../transcript/find.ts'
 import type { Index, Item } from '../transcript/model.ts'
 import { reveal, revealed, showAllIn } from './ToolCard.tsx'
 
@@ -11,7 +11,7 @@ import { reveal, revealed, showAllIn } from './ToolCard.tsx'
 export function FindBar(props: {
   /** The transcript as drawn. */
   content: HTMLElement
-  /** What scrolls it, to start from the match nearest what's on screen. */
+  /** What scrolls it: matches are marked near what's on screen, and a search starts from there. */
   scroller: HTMLElement
   items: Accessor<{ items: Item[]; promptIds: Map<Item, string> }>
   index: Accessor<Index>
@@ -27,33 +27,41 @@ export function FindBar(props: {
   const matches = createMemo(() => findMatches(props.items().items, props.items().promptIds, props.index(), query(), findScope()))
   const current = (): FindMatch | undefined => matches()[at()]
 
-  /** Marks every match drawn, and the one gone to; what it returns is that one's range, if it's drawn. */
+  /** Marks the matches on screen and near it, and the one gone to; what it returns is that one's range, if it's drawn. */
   const mark = () => {
     const q = query()
-    const ids = [...new Set(matches().map((m) => m.id))]
-    const byRow = new Map(ids.map((id) => [id, rowElement(props.content, id)] as const))
-    const all = ids.flatMap((id) => {
-      const el = byRow.get(id)
-      return el ? rangesIn(el, q) : []
-    })
+    const rows = drawnRows(props.content)
     const m = current()
-    const el = m && byRow.get(m.id)
+    const el = m && rows.get(m.id)
     const mine = el ? rangesIn(el, q) : []
     // A row can draw its text differently from how it's saved, so it can have fewer matches on the page.
     const range = m && mine[Math.min(m.n, mine.length - 1)]
+    // Not every row: a short search in a long chat matches too much to mark all of it as the page changes.
+    const view = props.scroller.getBoundingClientRect()
+    const near = (r: HTMLElement) => {
+      const b = r.getBoundingClientRect()
+      return b.bottom >= view.top - view.height && b.top <= view.bottom + view.height
+    }
+    const all = [...new Set(matches().map((m) => m.id))].flatMap((id) => {
+      if (id === m?.id) return mine
+      const r = rows.get(id)
+      return r && near(r) ? rangesIn(r, q) : []
+    })
     highlight(all, range)
     // Fewer than it has saved can be an output cut off before the match.
     return { el, range, short: !!m && mine.length <= m.n }
   }
 
   /** Opens what the match gone to is folded into, then scrolls it into the middle. */
+  let jump = 0
   const go = () => {
     const m = current()
     mark()
     if (!m) return
     reveal(m.id)
     props.onJump()
-    requestAnimationFrame(() => {
+    cancelAnimationFrame(jump)
+    jump = requestAnimationFrame(() => {
       revealed()
       jumped = Date.now()
       const marked = mark()
@@ -70,9 +78,11 @@ export function FindBar(props: {
   createEffect(
     on([query, findScope], () => {
       const top = props.scroller.getBoundingClientRect().top
+      const rows = drawnRows(props.content)
+      const below = new Map<string, boolean>()
       const first = matches().findIndex((m) => {
-        const el = rowElement(props.content, m.id)
-        return el && el.getBoundingClientRect().bottom >= top
+        if (!below.has(m.id)) below.set(m.id, (rows.get(m.id)?.getBoundingClientRect().bottom ?? -Infinity) >= top)
+        return below.get(m.id)
       })
       setAt(first >= 0 ? first : Math.max(0, matches().length - 1))
       go()
@@ -88,18 +98,21 @@ export function FindBar(props: {
     go()
   }
 
-  // Redrawn as the page changes under it: rows opening, code being highlighted, replies streaming.
+  // Marked again as the page changes under it (rows opening, code being highlighted, replies streaming) and as it
+  // scrolls, bringing other matches near; at most once a frame.
   let frame = 0
-  const observer = new MutationObserver(() => {
+  const remark = () => {
     if (frame) return
     frame = requestAnimationFrame(() => {
       frame = 0
       const marked = mark()
       if (Date.now() - jumped < 500) scrollTo(marked)
     })
-  })
+  }
+  const observer = new MutationObserver(remark)
   onMount(() => {
     observer.observe(props.content, { childList: true, subtree: true, characterData: true })
+    props.scroller.addEventListener('scroll', remark, { passive: true })
     const focus = () => {
       input.focus()
       input.select()
@@ -109,7 +122,9 @@ export function FindBar(props: {
   })
   onCleanup(() => {
     observer.disconnect()
+    props.scroller.removeEventListener('scroll', remark)
     cancelAnimationFrame(frame)
+    cancelAnimationFrame(jump)
     clearHighlight()
   })
 

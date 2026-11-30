@@ -43,6 +43,7 @@ import { splitComments } from '../../shared/comments.ts'
 import { Workspace, type ChatPanes } from './Workspace.tsx'
 import { Loading, Notice, PaneBar, Segmented, modalOpen, touch } from './ui.tsx'
 import { FindBar } from './FindBar.tsx'
+import { finder, setFinder } from '../transcript/find.ts'
 
 export function Chat(props: {
   sessionId: string
@@ -263,7 +264,10 @@ export function Chat(props: {
   }
 
   /** Finding text in the conversation; while it's open, how to put the cursor back in its bar. */
-  const [searching, setSearching] = createSignal(false)
+  const findToken = {}
+  const searching = () => finder() === findToken
+  const setSearching = (on: boolean) => (on ? setFinder(findToken) : searching() && setFinder(undefined))
+  onCleanup(() => setSearching(false))
   let focusFind: (() => void) | undefined
   /** What a search looks in: the conversation as drawn, built only while there's a search. */
   const findItems = createMemo(() => (searching() ? buildView(index().groups.get('') ?? NONE, false) : { items: [], promptIds: new Map() }))
