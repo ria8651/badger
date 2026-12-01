@@ -146,6 +146,12 @@ export function Composer(props: {
     props.onSubmit(message, attachments)
   }
 
+  const pickAction = (action: string) => {
+    if (props.disabled) return
+    if (hasInput()) insert(action)
+    else props.onSubmit(action, NO_ATTACHMENTS)
+  }
+
   /** Adds the images among these files, and says whether there were any. */
   const addImages = (files: Iterable<File>) => {
     const found = [...files].filter((f) => f.type.startsWith('image/'))
@@ -265,8 +271,9 @@ export function Composer(props: {
         </button>
         <Menu
           items={[...quickActions().map((a) => ({ label: a.label, description: clip(a.prompt) })), { label: 'Edit quick actions…' }]}
-          // Sent as if typed, so one picked while Claude works queues. The last item, after every prompt, is the way to Settings.
-          onPick={(i) => (i < quickActions().length ? !props.disabled && props.onSubmit(quickActions()[i].prompt, NO_ATTACHMENTS) : openSettings('quick-actions'))}
+          // Sent as if typed, so one picked while Claude works queues; with something already in the composer it's added
+          // to what's there instead, to go with it. The last item, after every prompt, is the way to Settings.
+          onPick={(i) => (i < quickActions().length ? pickAction(quickActions()[i].prompt) : openSettings('quick-actions'))}
           placement="top"
           title="Quick actions"
           triggerClass={(open) =>
