@@ -5,12 +5,16 @@
   const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args).catch(() => {})
 
   const clicks = new Map()
-  let nextId = 0
+  // Notifications outlive the page (and the app), so ids start from the time, so an old one's click doesn't run a new
+  // page's handler.
+  let nextId = Date.now() * 1000
   window.badgerApp = {
     setBadge: (count) => invoke('set_badge', { count }),
     notify: (title, body, onClick) => {
       const id = ++nextId
       clicks.set(id, onClick)
+      // Only clicks come back, so forget the oldest once there are plenty.
+      if (clicks.size > 100) clicks.delete(clicks.keys().next().value)
       invoke('notify', { id, title, body })
     },
     startDrag: () => invoke('plugin:window|start_dragging'),
@@ -23,10 +27,10 @@
   let updateListener
   // The app calls this once an update's downloaded.
   window.__badgerUpdateReady = (version) => updateListener?.(version)
-  // The app calls this once a notification is clicked or dismissed.
-  window.__badgerNotification = (id, clicked) => {
+  // The app calls this once a notification is clicked.
+  window.__badgerNotification = (id) => {
     const onClick = clicks.get(id)
     clicks.delete(id)
-    if (clicked) onClick?.()
+    onClick?.()
   }
 })()

@@ -5,12 +5,11 @@
 mod config;
 mod connection;
 mod node;
+mod notification;
 mod runner;
 mod server;
 mod updater;
 mod window;
-
-use std::thread;
 
 use tauri::{Manager, RunEvent, WebviewWindow, WindowEvent};
 
@@ -34,7 +33,7 @@ fn main() {
             connection::reopen,
         ])
         .setup(|app| {
-            let _ = mac_notification_sys::set_application(&app.config().identifier);
+            notification::setup(app.handle());
             let window = window::build(app.handle(), None, None)?;
             connection::remember_loading_page(app.handle(), window.url()?);
             connection::open(app.handle());
@@ -70,16 +69,8 @@ fn set_badge(window: WebviewWindow, count: i64) {
     let _ = window.set_badge_count((count > 0).then_some(count));
 }
 
-/// Shows a notification, and tells the page whether it was clicked, so its handler runs.
+/// Shows a notification, and tells the page if it's clicked, so its handler runs.
 #[tauri::command]
 fn notify(window: WebviewWindow, id: u64, title: String, body: String) {
-    thread::spawn(move || {
-        use mac_notification_sys::{send_notification, Notification, NotificationResponse};
-        let response = send_notification(&title, None, &body, Some(Notification::new().wait_for_click(true)));
-        let clicked = matches!(response, Ok(NotificationResponse::Click | NotificationResponse::ActionButton(_)));
-        if clicked {
-            window::show(window.app_handle());
-        }
-        let _ = window.eval(format!("window.__badgerNotification?.({id}, {clicked})"));
-    });
+    notification::notify(window.app_handle(), id, title, body);
 }
