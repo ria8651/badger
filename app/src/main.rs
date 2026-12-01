@@ -4,6 +4,7 @@
 
 mod config;
 mod connection;
+mod frames;
 mod node;
 mod notification;
 mod runner;

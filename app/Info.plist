@@ -12,5 +12,20 @@
   <string>Badger runs Claude, git and your terminals in the folders you open, including ones on external drives.</string>
   <key>NSNetworkVolumesUsageDescription</key>
   <string>Badger runs Claude, git and your terminals in the folders you open, including ones on network drives.</string>
+  <!-- Previews are at <port>.localhost over plain http. ATS lets plain localhost through but not its subdomains, so
+       without this the preview's frame is refused (NSURLErrorDomain -1022) and stays blank. -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSExceptionDomains</key>
+    <dict>
+      <key>localhost</key>
+      <dict>
+        <key>NSIncludesSubdomains</key>
+        <true/>
+        <key>NSExceptionAllowsInsecureHTTPLoads</key>
+        <true/>
+      </dict>
+    </dict>
+  </dict>
 </dict>
 </plist>

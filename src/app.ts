@@ -22,6 +22,17 @@ interface BadgerApp {
   onUpdateReady(listener: (version: string) => void): void
   /** Installs the waiting update and starts the app again, asking first if that would stop chats. */
   restartToUpdate(): void
+  /** Calls `listener` when a frame in the page can't load, which WebKit leaves blank; returns a function that stops it. */
+  onFrameFailed(listener: (failure: FrameFailure) => void): () => void
+}
+
+/** Why a frame couldn't load, as WebKit put it. */
+export interface FrameFailure {
+  url: string
+  /** NSURLErrorDomain, WebKitErrorDomain… */
+  domain: string
+  code: number
+  message: string
 }
 
 declare global {

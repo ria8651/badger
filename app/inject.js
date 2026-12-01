@@ -23,8 +23,12 @@
     updateReady: () => invoke('update_ready'),
     restartToUpdate: () => invoke('restart_for_update'),
     onUpdateReady: (listener) => (updateListener = listener),
+    onFrameFailed: (listener) => (frameListeners.add(listener), () => frameListeners.delete(listener)),
   }
   let updateListener
+  const frameListeners = new Set()
+  // The app calls this when a frame in the page can't load (app/src/frames.rs), which WebKit otherwise leaves blank.
+  window.__badgerFrameFailed = (failure) => frameListeners.forEach((listener) => listener(failure))
   // The app calls this once an update's downloaded.
   window.__badgerUpdateReady = (version) => updateListener?.(version)
   // The app calls this once a notification is clicked.

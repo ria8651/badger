@@ -11,7 +11,10 @@ use tauri::{
     WebviewWindow, WebviewWindowBuilder,
 };
 
-use crate::config::{Config, TrafficLights};
+use crate::{
+    config::{Config, TrafficLights},
+    frames,
+};
 
 const INJECT: &str = include_str!("../inject.js");
 const SIZE: LogicalSize<f64> = LogicalSize { width: 1440.0, height: 900.0 };
@@ -65,7 +68,9 @@ pub fn build(app: &AppHandle, url: Option<Url>, like: Option<&WebviewWindow>) ->
         let at = old.outer_position()?.to_logical::<f64>(scale);
         builder = builder.inner_size(size.width, size.height).position(at.x, at.y);
     }
-    builder.build()
+    let window = builder.build()?;
+    frames::watch(&window);
+    Ok(window)
 }
 
 pub fn open_in_browser(url: &Url) {
