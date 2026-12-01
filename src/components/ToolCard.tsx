@@ -280,6 +280,9 @@ export function showAllIn(id: string): void {
   setUnclipped(undefined)
 }
 
+/** The least time a row that opened by itself stays open. */
+const MIN_OPEN_MS = 500
+
 /**
  * A quiet, expandable row: label, detail, trailing status. Shared by tool calls
  * and thinking so everything Claude does between replies reads the same way.
@@ -296,18 +299,43 @@ export function Disclosure(props: {
   peek?: JSX.Element
   /** Open while true, folding up once it turns false, until the user opens or closes it. */
   live?: boolean
+  /** When something live in its place opened, e.g. the thought it was while streaming: it stays open as that would have. */
+  openedAt?: number
   /** Whether a row with this id is folded inside, so revealing it opens this too. */
   holds?: (id: string) => boolean
   /** The user opened or folded it. */
   onToggle?: (open: boolean) => void
   children: JSX.Element
 }) {
+  // Opened by being live, it stays open a moment at least, so a quick call shows rather than flickering open and shut.
+  let openedAt = props.live ? performance.now() : (props.openedAt ?? -Infinity)
+  const [lingering, setLingering] = createSignal(!!props.live || performance.now() - openedAt < MIN_OPEN_MS)
+  let folding: ReturnType<typeof setTimeout> | undefined
+  const fold = () => {
+    const left = openedAt + MIN_OPEN_MS - performance.now()
+    if (left <= 0) setLingering(false)
+    else folding = setTimeout(() => setLingering(false), left)
+  }
+  if (!props.live && lingering()) fold()
+  createEffect(
+    on(
+      () => !!props.live,
+      (live) => {
+        clearTimeout(folding)
+        if (!live) return fold()
+        if (!lingering()) openedAt = performance.now()
+        setLingering(true)
+      },
+      { defer: true },
+    ),
+  )
+  onCleanup(() => clearTimeout(folding))
   // Derived rather than synced by an effect: once the user picks, nothing else
   // (other tools finishing, messages arriving) can change it.
   const shows = (r: { id: string } | undefined) => !!r && (r.id === props.id || !!props.holds?.(r.id))
   if (shows(revealing()) && props.id !== undefined) picks.set(props.id, true)
   const [picked, setPicked] = createSignal(props.id === undefined ? (shows(revealing()) || undefined) : picks.get(props.id))
-  const open = () => picked() ?? !!props.live
+  const open = () => picked() ?? lingering()
   const toggle = () => {
     const next = !open()
     setPicked(next)

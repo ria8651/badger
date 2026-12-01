@@ -366,9 +366,17 @@ export function UserMessage(props: {
   )
 }
 
-export function Thinking(props: { id?: string; text: string; live?: boolean }) {
+/** When each streamed message's thought opened, so the thought it becomes once it's in stays open as long as it would have. */
+const thoughtsOpened = new Map<string, number>()
+
+/** A thought; `stream` is the streamed message it's from, if it was, live or finished. */
+export function Thinking(props: { id?: string; text: string; live?: boolean; stream?: string }) {
+  const stream = props.stream
+  if (stream && props.live && !thoughtsOpened.has(stream)) thoughtsOpened.set(stream, performance.now())
+  const openedAt = stream && !props.live ? thoughtsOpened.get(stream) : undefined
+  if (openedAt !== undefined) thoughtsOpened.delete(stream!)
   return (
-    <Disclosure id={props.id} label={props.live ? 'Thinking' : 'Thought'} trailing={props.live && <LiveDot />} live={props.live}>
+    <Disclosure id={props.id} label={props.live ? 'Thinking' : 'Thought'} trailing={props.live && <LiveDot />} live={props.live} openedAt={openedAt}>
       <div class="text-ui leading-relaxed whitespace-pre-wrap text-fg-2">{props.text}</div>
     </Disclosure>
   )

@@ -164,18 +164,7 @@ export function Chat(props: {
     if (!touch.matches) composer?.focus()
     sticky.follow(content, bottom, scroller)
     props.onReady?.(() => composer?.focus())
-    // While Claude works the transcript only grows: a tool call's input folds away as it finishes and the next one
-    // opens, and at the bottom each fold would pull everything above it down and back. What it would have given back
-    // is left blank for what comes next, and given back once the turn's over. Only once it overflows: till then it's
-    // stretched to the pane, and holding that would leave a gap when the pane gets shorter.
-    const held = new ResizeObserver(() => {
-      if (!working()) return
-      content.style.minHeight = scroller.scrollHeight > scroller.clientHeight + 1 ? `${content.getBoundingClientRect().height}px` : ''
-    })
-    held.observe(content)
-    onCleanup(() => held.disconnect())
   })
-  createEffect(() => working() || (content.style.minHeight = ''))
   // Back where it was left, once there's a transcript to scroll; one left at the bottom just stays stuck there.
   let restored = false
   createEffect(() => {
