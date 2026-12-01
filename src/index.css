@@ -32,6 +32,7 @@
  *
  *   --font-sans      the UI's typeface
  *   --roundness      scales every corner: 1 as designed, 0 square (rounded-round is a circle, scaled too)
+ *   --radius-round   round buttons' corners: a circle by default, a rounded square where a palette says so
  *   --radius-composer the composer's corners, and those of what takes its place or pops up from it: 2xl by default
  *   --radius-pill    buttons' corners at least this round: 9999px makes them pills. Buttons
  *                    use rounded-button-{size}, the size's corners until --radius-pill is bigger
@@ -93,6 +94,11 @@
 
 @utility rounded-button-* {
   border-radius: max(--value(--radius-*), var(--radius-pill));
+}
+
+/* Corners for something N spacing steps inside the composer's border, or a popup shaped like it, so the two curves run together. */
+@utility rounded-composer-in-* {
+  border-radius: max(0px, calc(var(--radius-composer) - 1px - var(--spacing) * --value(number)));
 }
 
 /*
@@ -198,6 +204,8 @@
   --color-ok: #6fc082;
   --color-changed: #70adea;
   --pane-ring: rgb(255 255 255 / 0.1);
+  /* Rounded squares where the others have circles: a little rounder than the composer's corner around the send button, to sit softly in it. */
+  --radius-round: calc(var(--radius-composer) - 0.375rem);
 }
 /* Retro terminal: green phosphor on black, amber for what's live, square corners, glow and scanlines. */
 [data-palette="terminal"] {

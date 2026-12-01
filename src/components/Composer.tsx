@@ -430,7 +430,7 @@ function PanelButton(props: { onClick: () => void; children: JSX.Element }) {
     <button
       type="button"
       onClick={props.onClick}
-      class="flex h-10 w-full items-center gap-3 rounded-lg px-2.5 text-left text-ui text-fg-2 transition-colors hover:bg-surface hover:text-fg"
+      class="flex h-10 w-full items-center gap-3 rounded-composer-in-1 px-2.5 text-left text-ui text-fg-2 transition-colors hover:bg-surface hover:text-fg"
     >
       {props.children}
     </button>

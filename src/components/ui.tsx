@@ -168,7 +168,7 @@ export function Button(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & { pr
   )
 }
 
-/** Round, filled with the primary colour, icon only. Goes quiet when disabled rather than fading out. */
+/** Round (or as round as the palette's --radius-round), filled with the primary colour, icon only. Goes quiet when disabled rather than fading out. */
 export function IconButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & { title: string }) {
   const [local, rest] = splitProps(props, ['class'])
   return (

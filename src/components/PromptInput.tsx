@@ -611,9 +611,8 @@ export function PromptInput(props: {
                   type="button"
                   onClick={() => pick(item)}
                   onMouseMove={() => pickable(item) && setSelected(i())}
-                  // Its corners are the popup's less the padding between them, so the two curves run together.
-                  // Scrolled to, it stops that padding short of the edge, as the first and last do.
-                  class={`flex w-full min-w-0 scroll-my-1 items-center gap-2 rounded-xl px-2.5 py-1.5 text-left pointer-coarse:py-2.5 ${
+                  // Scrolled to, it stops the popup's padding short of the edge, as the first and last do.
+                  class={`flex w-full min-w-0 scroll-my-1 items-center gap-2 rounded-composer-in-1 px-2.5 py-1.5 text-left pointer-coarse:py-2.5 ${
                     i() === selected() ? 'bg-surface' : ''
                   } ${pickable(item) ? '' : 'cursor-default opacity-50'}`}
                 >
