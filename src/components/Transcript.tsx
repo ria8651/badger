@@ -94,7 +94,7 @@ export function Messages(props: TranscriptProps & { nested?: boolean; folded?: b
   const partialWork = () => (
     <>
       <Show when={partial()?.type === 'thinking'}>
-        <Thinking text={partial()?.text ?? ''} live />
+        <Thinking text={partial()?.text ?? ''} live stream={partial()?.messageId} />
       </Show>
       <Show when={partial()?.type === 'tool_use'}>
         <Disclosure
@@ -192,7 +192,7 @@ export function Messages(props: TranscriptProps & { nested?: boolean; folded?: b
           </div>
         )
       case 'thinking':
-        return <Thinking id={item.id} text={item.text} />
+        return <Thinking id={item.id} text={item.text} stream={item.streamed} />
       case 'tool': {
         const child = props.children?.[item.id]
         if (child) return <ChildRun id={item.id} sessionId={child} name={item.name} result={index().results.get(item.id)} />
