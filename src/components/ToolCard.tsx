@@ -5,7 +5,7 @@ import { highlightWhenSeen, highlighted, languageOf } from '../highlight.ts'
 import { Check, ChevronRight, CircleAlert, Loader2, Shield, Webhook } from '../icons'
 import type { Task } from '../tasks.ts'
 import { terminalLabel, toolTerminal } from '../terminals.ts'
-import { useChecking } from '../useChat.ts'
+import { BASH_KEEP, useChecking } from '../useChat.ts'
 import { viewImages } from './ImageViewer.tsx'
 import { Markdown } from './Markdown.tsx'
 import { duration } from '../transcript/model.ts'
@@ -625,7 +625,7 @@ function Plain(props: ToolProps & { fill?: boolean }) {
         {(task) => (
           <>
             <Show when={task().status !== 'running' && props.liveOutput}>
-              {(text) => <Pre text={text()} fill={props.fill} />}
+              {(text) => <Pre text={text()} fill={props.fill} tail cut={text().length >= BASH_KEEP} />}
             </Show>
             <p class={`text-xs ${task().status === 'failed' ? 'text-danger' : 'text-fg-3'}`}>
               {task().status === 'running' ? 'Running in the background' : task().summary || (task().status === 'stopped' ? 'Stopped' : 'Finished')}
@@ -701,12 +701,17 @@ export function Pre(props: {
   lang?: string
   /** The first line's number, to number the lines in a gutter. Lines then don't wrap. */
   from?: number
+  /** Output whose end matters most, like a log's: cut down to its last lines rather than its first. */
+  tail?: boolean
+  /** The text is only the end of something longer, whose start wasn't kept. */
+  cut?: boolean
 }) {
   const [full, setFull] = createSignal(false)
   const row = useContext(RowId)
   createEffect(() => row !== undefined && unclipped()?.id === row && setFull(true))
   const long = () => props.text.length > LIMIT
-  const shown = () => (full() || !long() ? props.text : props.text.slice(0, LIMIT) + '\n…')
+  const shown = () =>
+    full() || !long() ? props.text : props.tail ? '…\n' + props.text.slice(-LIMIT) : props.text.slice(0, LIMIT) + '\n…'
   let code!: HTMLElement
   // Filled by hand rather than by Solid, since highlighting replaces what's inside.
   createEffect(() => {
@@ -729,8 +734,11 @@ export function Pre(props: {
       </pre>
       <Show when={long()}>
         <button onClick={() => setFull(!full())} class="mt-1.5 text-xs text-fg-3 hover:text-fg-2">
-          {full() ? 'Show less' : `Show all ${props.text.length.toLocaleString()} characters`}
+          {full() ? 'Show less' : `Show ${props.cut ? 'the last' : 'all'} ${props.text.length.toLocaleString()} characters`}
         </button>
+      </Show>
+      <Show when={props.cut && (full() || !long())}>
+        <p class="mt-1.5 text-xs text-fg-3">Earlier output wasn't kept</p>
       </Show>
     </div>
   )

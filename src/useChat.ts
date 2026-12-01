@@ -66,8 +66,11 @@ export interface ChatState {
   error: string | null
 }
 
-/** Live Bash output kept per command; the final tool_result has the full text. */
-const BASH_KEEP = 64 * 1024
+/**
+ * Live Bash output kept per command, as on the server; older output is dropped from the front. The final
+ * tool_result has the full text, except for a background command's, which only says it started.
+ */
+export const BASH_KEEP = 64 * 1024
 
 /** Per chat, and not state anyone reads: the message whose blocks are streaming in. Children stream alongside their parent. */
 interface Stream {
