@@ -231,7 +231,7 @@ export function App() {
                     if (home()) replace({ kind: 'chat', id })
                     chatStarted(id)
                   }}
-                  bar={mobileBar()}
+                  bar={mobileBar}
                 />
               )
             }}

@@ -50,7 +50,7 @@ export function Chat(props: {
   /** Called once, when the first message is sent. */
   onStart?: () => void
   /** The top bar on narrow screens, to go above the chat's header. */
-  bar?: JSX.Element
+  bar?: () => JSX.Element
   /**
    * Shown in a panel beside another chat, as a side chat is: no header, and no panels of its own. Only a chat that
    * isn't embedded offers runners, folders and worktrees to start in until its first message goes out.
@@ -557,7 +557,7 @@ export function Chat(props: {
     <div ref={pane} data-chat class="flex h-full min-w-0 flex-1 flex-col">
       {/* One header on narrow screens: the page's bar above the chat's own row, divided only below. */}
       <Show when={!props.embedded}>
-        <div class={`md:contents ${cwd() ? '' : 'border-b border-line'}`}>{props.bar}</div>
+        <div class={`md:contents ${cwd() ? '' : 'border-b border-line'}`}>{props.bar?.()}</div>
       </Show>
       <Show when={cwd() && !props.embedded}>
         <ChatHeader
@@ -870,6 +870,7 @@ export function Chat(props: {
         panes={panes}
         onFocusChat={() => composer?.focus()}
         onOpenPage={(id) => navigate({ kind: 'terminal', id })}
+        bar={props.bar}
       >
         {body}
       </Workspace>

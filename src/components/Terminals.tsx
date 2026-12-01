@@ -1,8 +1,9 @@
 import { For, Show, createSignal } from 'solid-js'
-import { Globe, RotateCw, SquareTerminal, Trash2 } from '../icons'
+import { Dynamic } from 'solid-js/web'
+import { Globe, Maximize2, Minimize2, RotateCw, SquareTerminal, Trash2 } from '../icons'
 import type { TerminalInfo } from '../../shared/protocol.ts'
 import { api } from '../api.ts'
-import { LEADER, panelsShown, togglePanels } from '../layout.ts'
+import { LEADER, hasPanels, panelsShown, togglePanels } from '../layout.ts'
 import { previewUrl, previewsAvailable } from '../previews.ts'
 import { LOCAL, isOnline, isRemoved, knownName, machineName, onMachine } from '../machines.ts'
 import { inWs, terminalLabel, terminalState, terminalTooltip, terminals, terminalsListed, type Ws } from '../terminals.ts'
@@ -18,20 +19,23 @@ export function StatusDot(props: { terminal: TerminalInfo }) {
 
 const inWorkspace = (ws: Ws) => terminals().filter((t) => inWs(t, ws))
 
-/** For the composer: shows or hides the panels and says how many terminals are running here. */
+/**
+ * For the chat's header: with no panels, opens a terminal in one; with some, has the chat fill the screen or puts
+ * them back beside it, like a panel's own button. Says how many terminals are running here.
+ */
 export function TerminalButton(props: { ws: Ws; session: string; cwd: string }) {
   const running = () => inWorkspace(props.ws).filter((t) => t.running).length
+  const any = () => hasPanels(props.ws, props.session)
   const open = () => panelsShown(props.ws, props.session)
+  const Icon = () => (!any() ? SquareTerminal : open() ? Maximize2 : Minimize2)
   return (
     <button
       type="button"
       onClick={() => togglePanels(props.ws, props.session, props.cwd).catch((e: Error) => showError("Couldn't open a terminal", e.message))}
-      title={`${open() ? 'Hide' : 'Show'} terminals (${LEADER} P)`}
-      class={`flex h-7 items-center gap-1 rounded-button-md px-2 text-xs tabular-nums transition-colors hover:bg-surface hover:text-fg-2 pointer-coarse:h-9 ${
-        open() ? 'bg-surface text-fg-2' : 'text-fg-3'
-      }`}
+      title={`${!any() ? 'New terminal' : open() ? 'Full screen' : 'Show panels'} (${LEADER} P)`}
+      class="flex h-7 items-center gap-1 rounded-button-md px-2 text-xs tabular-nums text-fg-3 transition-colors hover:bg-surface hover:text-fg-2 pointer-coarse:h-9"
     >
-      <SquareTerminal class="size-3.5" />
+      <Dynamic component={Icon()} class="size-3.5" />
       <Show when={running()}>{running()}</Show>
     </button>
   )

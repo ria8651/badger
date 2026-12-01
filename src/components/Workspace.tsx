@@ -1,5 +1,5 @@
 import { For, Index, Match, Show, Switch, children, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type JSX } from 'solid-js'
-import { FileDiff, FolderTree, Globe, Minimize2, MessagesSquare, NotebookPen, Plus, RotateCw, SquareArrowOutUpRight, X } from '../icons'
+import { FileDiff, FolderTree, Globe, Maximize2, Minimize2, MessagesSquare, NotebookPen, Plus, RotateCw, SquareArrowOutUpRight, X } from '../icons'
 import { setOnScreen } from '../activity.ts'
 import { api } from '../api.ts'
 import type { ContextChip } from './Attachments.tsx'
@@ -26,6 +26,7 @@ import {
   movePreview,
   reloadPreview,
   removeView,
+  uncover,
   resizeShown,
   screenTree,
   shownTree,
@@ -128,14 +129,17 @@ export function Workspace(props: {
   panes: ChatPanes
   onFocusChat: () => void
   onOpenPage: (terminalId: string) => void
+  /** The page's bar on narrow screens, which the chat has at its top: shown here instead while a panel fills the screen. */
+  bar?: () => JSX.Element
   children: JSX.Element
 }) {
   const chat = children(() => props.children)
   let container!: HTMLDivElement
 
   const tree = createMemo(() => (props.ws ? screenTree(props.ws, props.sessionId) : CHAT))
+  /** The panes as they'd be with none filling the screen, for going to the one beside it, which brings that back. */
+  const unzoomed = createMemo(() => (props.ws ? screenTree(props.ws, props.sessionId, true) : CHAT))
   const measured = createMemo(() => measure(tree()))
-  const rect = (id: string) => measured().rects.get(id)
   const boxOf = (id: string) => measured().boxes.get(id)
   const groupIds = createMemo(() => groupsOf(tree()).map((g) => g.id))
   const groupById = (id: string) => groupsOf(tree()).find((g) => g.id === id)
@@ -173,9 +177,17 @@ export function Workspace(props: {
   }
   const focusers = new Map<string, () => void>()
   let wantFocus: string | undefined
+  /** Focuses a view, bringing its panel back if another's filling the screen. */
   const focusView = (key: string) => {
     wantFocus = key
+    const g = props.ws && groupOf(layoutOf(props.ws).tree, key)
+    if (g) update((l) => uncover(l, g.id))
     focusers.get(key)?.()
+  }
+  /** Focuses the chat, bringing it back if a panel's filling the screen. */
+  const focusChat = () => {
+    update((l) => uncover(l, 'chat'))
+    props.onFocusChat()
   }
   const ready = (key: string, focus: () => void) => {
     focusers.set(key, focus)
@@ -183,19 +195,20 @@ export function Workspace(props: {
   }
   createEffect(on(focusRequest, (key) => key && queueMicrotask(() => focusView(key)), { defer: true }))
   const focusLeaf = (id: string) => {
-    const g = id === 'chat' ? undefined : groupById(id)
+    const g = id === 'chat' ? undefined : groupsOf(unzoomed()).find((g) => g.id === id)
     if (g) focusView(activeOf(g))
-    else props.onFocusChat()
+    else focusChat()
   }
 
   /** The pane next to this one in a direction: the nearest that overlaps it, preferring the one sharing most of its side. */
   const neighbour = (from: string, edge: Edge) => {
-    const a = rect(from)
+    const rects = measure(unzoomed()).rects
+    const a = rects.get(from)
     if (!a) return
     const across = edge === 'left' || edge === 'right'
     let best: string | undefined
     let bestScore = Infinity
-    for (const [id, b] of measured().rects) {
+    for (const [id, b] of rects) {
       if (id === from) continue
       const gap =
         edge === 'right' ? b.x - (a.x + a.w) : edge === 'left' ? a.x - (b.x + b.w) : edge === 'bottom' ? b.y - (a.y + a.h) : a.y - (b.y + b.h)
@@ -224,7 +237,7 @@ export function Workspace(props: {
       if (next) {
         update((l) => ({ ...l, tree: setActive(l.tree, viewKey(next)) }))
         if (current() === g.id) focusView(viewKey(next))
-      } else if (current() === g.id) props.onFocusChat()
+      } else if (current() === g.id) focusChat()
     }
     const v = viewOf(key)
     if (v?.kind === 'terminal') void api.closeTerminal(v.id)
@@ -232,8 +245,15 @@ export function Workspace(props: {
   }
 
   const hide = () => {
-    update((l) => ({ ...l, hidden: true }))
+    update((l) => ({ ...l, zoom: 'chat' }))
     props.onFocusChat()
+  }
+  /** Has a group fill the screen, or puts the others back if one does. */
+  const zoom = (id: string) => {
+    const filling = tree().type === 'group'
+    update((l) => ({ ...l, zoom: filling ? undefined : id }))
+    const g = groupById(id)
+    if (g) focusView(activeOf(g))
   }
 
   const terminalFailed = (e: Error) => showError("Couldn't open a terminal", e.message)
@@ -400,6 +420,10 @@ export function Workspace(props: {
       const next = neighbour(here(), edge)
       if (next) focusLeaf(next)
     }
+    const togglePanes = () => {
+      if (panelsShown(ws, props.sessionId)) return hide()
+      if (props.cwd) void togglePanels(ws, props.sessionId, props.cwd).catch(terminalFailed)
+    }
     return [
       { keys: ['t'], hint: ['T', 'New terminal'], run: () => newTerminal(here() === 'chat' ? undefined : { group: here() }) },
       { keys: ['\\', '|'], hint: ['\\', 'Split right'], run: () => newTerminal({ beside: here(), edge: 'right' }) },
@@ -416,15 +440,9 @@ export function Workspace(props: {
           if (g) close(activeOf(g))
         },
       },
-      { keys: ['0'], hint: ['0', 'Back to the chat'], run: () => props.onFocusChat() },
-      {
-        keys: ['p'],
-        hint: ['P', 'Show or hide panels'],
-        run: () => {
-          if (panelsShown(ws, props.sessionId)) return hide()
-          if (props.cwd) void togglePanels(ws, props.sessionId, props.cwd).catch(terminalFailed)
-        },
-      },
+      { keys: ['0'], hint: ['0', 'Back to the chat'], run: focusChat },
+      { keys: ['p'], hint: ['P', 'Show or hide panels'], run: togglePanes },
+      { keys: ['z'], hint: ['Z', 'Full screen'], run: () => (here() === 'chat' ? togglePanes() : zoom(here())) },
       { keys: ['d'], hint: ['D', 'Changes'], run: () => props.panes.hasDiff() && toggleFiles('changes') },
       { keys: ['e'], hint: ['E', 'Files'], run: () => toggleFiles('all') },
       { keys: ['l'], hint: ['L', 'Plan'], run: () => props.panes.hasPlan() && togglePane(planView(props.sessionId)) },
@@ -494,6 +512,7 @@ export function Workspace(props: {
       return v?.kind === 'preview' ? v : undefined
     }
     const focused = () => current() === g().id
+    const zoomed = () => tree() === g()
     return (
       <div class="pane absolute flex flex-col" style={place(boxOf(g().id)!)} onPointerDown={() => focusLeaf(g().id)}>
         <div data-drag-window class="flex shrink-0 items-center gap-0.5 px-1.5" style={{ height: `${BAR}px` }}>
@@ -532,7 +551,7 @@ export function Workspace(props: {
                         <button
                           onPointerDown={(e) => startTabDrag(e, key, tabLabel(v()))}
                           onClick={(e) => (e.stopPropagation(), activate(key))}
-                          onDblClick={() => terminalOf(v()) && setRenaming(key)}
+                          onDblClick={() => (terminalOf(v()) ? setRenaming(key) : zoom(g().id))}
                           title={tabTitle(v())}
                           class="flex h-full min-w-0 items-center gap-1.5 pl-2 text-xs"
                         >
@@ -637,8 +656,8 @@ export function Workspace(props: {
               </>
             )}
           </Show>
-          <button onClick={hide} title={`Hide panels (${LEADER} P)`} class={ghostClass()}>
-            <Minimize2 class="size-3.5" />
+          <button onClick={() => zoom(g().id)} title={`${zoomed() ? 'Restore' : 'Full screen'} (${LEADER} Z)`} class={ghostClass()}>
+            {zoomed() ? <Minimize2 class="size-3.5" /> : <Maximize2 class="size-3.5" />}
           </button>
         </div>
       </div>
@@ -646,127 +665,140 @@ export function Workspace(props: {
   }
 
   return (
-    <div ref={container} class="relative h-full min-w-0 flex-1">
-      <div class="pane absolute flex flex-col" style={place(boxOf('chat')!)} onFocusIn={() => focusIn('chat')} data-pane="chat">
-        {chat()}
-      </div>
+    <div class="flex h-full min-w-0 flex-1 flex-col gap-(--pane-gutter)">
+      {/* The page's bar is at the top of the chat on narrow screens, so it goes with it; over a panel filling the screen, it's here. */}
+      <Show when={props.bar && !boxOf('chat')}>
+        <header class="pane shrink-0 md:hidden">{props.bar!()}</header>
+      </Show>
+      <div ref={container} class="relative min-h-0 min-w-0 flex-1">
+        {/* Kept, out of sight, while a panel fills the screen. */}
+        <div
+          class="pane absolute flex flex-col"
+          classList={{ hidden: !boxOf('chat') }}
+          style={boxOf('chat') ? place(boxOf('chat')!) : undefined}
+          onFocusIn={() => focusIn('chat')}
+          data-pane="chat"
+        >
+          {chat()}
+        </div>
 
-      <For each={groupIds()}>{(id) => <Show when={groupById(id)}>{(g) => <GroupFrame group={g()} />}</Show>}</For>
+        <For each={groupIds()}>{(id) => <Show when={groupById(id)}>{(g) => <GroupFrame group={g()} />}</Show>}</For>
 
-      <For each={keys()}>
-        {(key) => {
-          const view = () => viewOf(key)
-          const at = createMemo(() => {
-            const g = groupOf(tree(), key)
-            const b = g && boxOf(g.id)
-            return b && activeOf(g) === key ? { group: g.id, box: b } : undefined
-          })
-          return (
+        <For each={keys()}>
+          {(key) => {
+            const view = () => viewOf(key)
+            const at = createMemo(() => {
+              const g = groupOf(tree(), key)
+              const b = g && boxOf(g.id)
+              return b && activeOf(g) === key ? { group: g.id, box: b } : undefined
+            })
+            return (
+              <div
+                class="absolute overflow-hidden rounded-b-(--pane-radius)"
+                classList={{ hidden: !at() }}
+                style={at() ? placeIn(at()!.box) : undefined}
+                onFocusIn={() => at() && focusIn(at()!.group)}
+                data-pane={key}
+              >
+                <Show when={view()}>
+                  {(v) => (
+                    <Switch>
+                      <Match when={v().kind === 'terminal' && (v() as { id: string })}>
+                        {(t) => <TerminalView id={t().id} visible={!!at()} onReady={(focus) => ready(key, focus)} class="size-full px-3 py-2" />}
+                      </Match>
+                      <Match when={v().kind === 'preview' && (v() as PreviewView)}>
+                        {(p) => (
+                          <PreviewFrame
+                            view={p()}
+                            machine={machine()}
+                            onMove={(path) => props.ws && movePreview(props.ws, p().id, path)}
+                            onReady={(focus) => ready(key, focus)}
+                            class="size-full"
+                          />
+                        )}
+                      </Match>
+                      <Match when={taskOf(v())}>{(id) => props.panes.render(id(), (focus) => ready(key, focus))}</Match>
+                      <Match when={v().kind === 'plan'}>{props.panes.renderPlan((focus) => ready(key, focus))}</Match>
+                      <Match when={attachmentViewOf(v())}>{(a) => props.panes.renderAttachment(a(), (focus) => ready(key, focus))}</Match>
+                      <Match when={v().kind === 'btw'}>{props.panes.renderBtw((focus) => ready(key, focus))}</Match>
+                      <Match when={v().kind === 'diff'}>{props.panes.renderDiff((focus) => ready(key, focus))}</Match>
+                      <Match when={v().kind === 'files' && (v() as FilesView)}>{(f) => props.panes.renderFiles(f, (focus) => ready(key, focus))}</Match>
+                      <Match when={v().kind === 'file' && (v() as FileView)}>{(f) => props.panes.renderFile(f, (focus) => ready(key, focus))}</Match>
+                    </Switch>
+                  )}
+                </Show>
+              </div>
+            )
+          }}
+        </For>
+
+        {/* The gutters are the handles, between the panes' outlines, grown a little each way so a thin one is easy to catch.
+            The growth is an element, not ::after: Safari doesn't show a pseudo-element's cursor. */}
+        <Index each={measured().dividers}>
+          {(d) => (
             <div
-              class="absolute overflow-hidden rounded-b-(--pane-radius)"
-              classList={{ hidden: !at() }}
-              style={at() ? placeIn(at()!.box) : undefined}
-              onFocusIn={() => at() && focusIn(at()!.group)}
-              data-pane={key}
+              onPointerDown={(e) => startResize(e, [d()])}
+              class={`gutter-handle absolute z-10 ${d().dir === 'row' ? 'cursor-col-resize' : 'cursor-row-resize'}`}
+              data-lit={lit(keyOf(d())) || undefined}
+              style={placeGutter(d().gutter, d().dir)}
             >
-              <Show when={view()}>
-                {(v) => (
-                  <Switch>
-                    <Match when={v().kind === 'terminal' && (v() as { id: string })}>
-                      {(t) => <TerminalView id={t().id} visible={!!at()} onReady={(focus) => ready(key, focus)} class="size-full px-3 py-2" />}
-                    </Match>
-                    <Match when={v().kind === 'preview' && (v() as PreviewView)}>
-                      {(p) => (
-                        <PreviewFrame
-                          view={p()}
-                          machine={machine()}
-                          onMove={(path) => props.ws && movePreview(props.ws, p().id, path)}
-                          onReady={(focus) => ready(key, focus)}
-                          class="size-full"
-                        />
-                      )}
-                    </Match>
-                    <Match when={taskOf(v())}>{(id) => props.panes.render(id(), (focus) => ready(key, focus))}</Match>
-                    <Match when={v().kind === 'plan'}>{props.panes.renderPlan((focus) => ready(key, focus))}</Match>
-                    <Match when={attachmentViewOf(v())}>{(a) => props.panes.renderAttachment(a(), (focus) => ready(key, focus))}</Match>
-                    <Match when={v().kind === 'btw'}>{props.panes.renderBtw((focus) => ready(key, focus))}</Match>
-                    <Match when={v().kind === 'diff'}>{props.panes.renderDiff((focus) => ready(key, focus))}</Match>
-                    <Match when={v().kind === 'files' && (v() as FilesView)}>{(f) => props.panes.renderFiles(f, (focus) => ready(key, focus))}</Match>
-                    <Match when={v().kind === 'file' && (v() as FileView)}>{(f) => props.panes.renderFile(f, (focus) => ready(key, focus))}</Match>
-                  </Switch>
-                )}
-              </Show>
+              <span
+                class={`absolute ${
+                  d().dir === 'row' ? 'inset-y-0 -inset-x-[calc(4px+var(--pane-outline))]' : 'inset-x-0 -inset-y-[calc(4px+var(--pane-outline))]'
+                }`}
+              />
             </div>
-          )
-        }}
-      </For>
-
-      {/* The gutters are the handles, between the panes' outlines, grown a little each way so a thin one is easy to catch.
-          The growth is an element, not ::after: Safari doesn't show a pseudo-element's cursor. */}
-      <Index each={measured().dividers}>
-        {(d) => (
-          <div
-            onPointerDown={(e) => startResize(e, [d()])}
-            class={`gutter-handle absolute z-10 ${d().dir === 'row' ? 'cursor-col-resize' : 'cursor-row-resize'}`}
-            data-lit={lit(keyOf(d())) || undefined}
-            style={placeGutter(d().gutter, d().dir)}
-          >
-            <span
-              class={`absolute ${
-                d().dir === 'row' ? 'inset-y-0 -inset-x-[calc(4px+var(--pane-outline))]' : 'inset-x-0 -inset-y-[calc(4px+var(--pane-outline))]'
-              }`}
+          )}
+        </Index>
+        <Index each={measured().junctions}>
+          {(j) => (
+            <div
+              onPointerDown={(e) => startResize(e, [j().vertical, j().horizontal])}
+              onPointerEnter={() => setHovered([keyOf(j().vertical), keyOf(j().horizontal)])}
+              onPointerLeave={() => setHovered([])}
+              class="absolute z-20 size-4 -translate-1/2 cursor-move"
+              style={{ left: css(mid(j().vertical.gutter.x)), top: css(mid(j().horizontal.gutter.y)) }}
             />
-          </div>
-        )}
-      </Index>
-      <Index each={measured().junctions}>
-        {(j) => (
-          <div
-            onPointerDown={(e) => startResize(e, [j().vertical, j().horizontal])}
-            onPointerEnter={() => setHovered([keyOf(j().vertical), keyOf(j().horizontal)])}
-            onPointerLeave={() => setHovered([])}
-            class="absolute z-20 size-4 -translate-1/2 cursor-move"
-            style={{ left: css(mid(j().vertical.gutter.x)), top: css(mid(j().horizontal.gutter.y)) }}
-          />
-        )}
-      </Index>
-      {/* Where a gutter between stacked panes meets the sidebar's edge. Narrow screens have a drawer instead. */}
-      <Index each={measured().dividers.filter((d) => d.dir === 'col' && d.split.x < 1e-6)}>
-        {(d) => (
-          <div
-            onPointerDown={(e) => startResize(e, [d()], true)}
-            onPointerEnter={() => setHovered([keyOf(d()), 'sidebar'])}
-            onPointerLeave={() => setHovered([])}
-            class="absolute z-20 hidden size-4 -translate-1/2 cursor-move md:block"
-            style={{ left: 'calc(var(--sidebar-gutter) / -2)', top: css(mid(d().gutter.y)) }}
-          />
-        )}
-      </Index>
+          )}
+        </Index>
+        {/* Where a gutter between stacked panes meets the sidebar's edge. Narrow screens have a drawer instead. */}
+        <Index each={measured().dividers.filter((d) => d.dir === 'col' && d.split.x < 1e-6)}>
+          {(d) => (
+            <div
+              onPointerDown={(e) => startResize(e, [d()], true)}
+              onPointerEnter={() => setHovered([keyOf(d()), 'sidebar'])}
+              onPointerLeave={() => setHovered([])}
+              class="absolute z-20 hidden size-4 -translate-1/2 cursor-move md:block"
+              style={{ left: 'calc(var(--sidebar-gutter) / -2)', top: css(mid(d().gutter.y)) }}
+            />
+          )}
+        </Index>
 
-      <Show when={drag()?.drop && dropBox(drag()!.drop!)}>
-        {(b) => (
-          <div
-            class="pointer-events-none absolute z-20 rounded-[max(var(--radius-md),var(--pane-radius))] border-2 border-accent/60 bg-accent/10 transition-all duration-100"
-            style={place(b())}
-          />
-        )}
-      </Show>
-      <Show when={drag()?.drop && tabMark(drag()!.drop!)}>
-        {(m) => <div class="pointer-events-none absolute z-50 w-0.5 rounded-full bg-accent" style={m()} />}
-      </Show>
-      <Show when={dragging()}>
-        <div class="fixed inset-0 z-40" style={{ cursor: dragging() }} />
-      </Show>
-      <Show when={drag()}>
-        {(d) => (
-          <div
-            class="pointer-events-none fixed z-50 rounded-md border border-edge bg-bg px-2 py-1 text-xs text-fg pop shadow-(--shadow-pop)"
-            style={{ left: `${d().x + 12}px`, top: `${d().y + 8}px` }}
-          >
-            {d().label}
-          </div>
-        )}
-      </Show>
+        <Show when={drag()?.drop && dropBox(drag()!.drop!)}>
+          {(b) => (
+            <div
+              class="pointer-events-none absolute z-20 rounded-[max(var(--radius-md),var(--pane-radius))] border-2 border-accent/60 bg-accent/10 transition-all duration-100"
+              style={place(b())}
+            />
+          )}
+        </Show>
+        <Show when={drag()?.drop && tabMark(drag()!.drop!)}>
+          {(m) => <div class="pointer-events-none absolute z-50 w-0.5 rounded-full bg-accent" style={m()} />}
+        </Show>
+        <Show when={dragging()}>
+          <div class="fixed inset-0 z-40" style={{ cursor: dragging() }} />
+        </Show>
+        <Show when={drag()}>
+          {(d) => (
+            <div
+              class="pointer-events-none fixed z-50 rounded-md border border-edge bg-bg px-2 py-1 text-xs text-fg pop shadow-(--shadow-pop)"
+              style={{ left: `${d().x + 12}px`, top: `${d().y + 8}px` }}
+            >
+              {d().label}
+            </div>
+          )}
+        </Show>
+      </div>
     </div>
   )
 }

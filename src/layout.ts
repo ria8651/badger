@@ -79,8 +79,11 @@ export type Node = Leaf | Split
 
 export interface Layout {
   tree: Node
-  /** Panels put away; the tree is kept for when they come back. */
-  hidden: boolean
+  /**
+   * The one pane filling the screen, the rest kept for when they come back: 'chat' with the panels put away,
+   * or a group's id.
+   */
+  zoom?: string
   /** The group last worked in, where new views go. */
   focus?: string
   /** On narrow screens every panel shares one group under the chat: its share of the height. */
@@ -138,7 +141,7 @@ export function part(b: Box, dir: 'row' | 'col', from: number, to: number): Box 
 }
 
 export const CHAT: Leaf = { type: 'chat' }
-const EMPTY: Layout = { tree: CHAT, hidden: true }
+const EMPTY: Layout = { tree: CHAT, zoom: 'chat' }
 
 let counter = 0
 const newGroupId = () => `g${Date.now().toString(36)}${(counter++).toString(36)}`
@@ -471,6 +474,11 @@ function load(storage: Storage): Record<string, Layout> | undefined {
     for (const root in all) if (!leaves(all[root].tree).some((l) => l.type === 'chat')) delete all[root]
     // Saved before there were other machines, terminals were their bare ids; those are all the hub's own.
     for (const root in all) all[root] = { ...all[root], tree: mapGroups(all[root].tree, withMachine) }
+    // Saved before any panel could fill the screen, only the chat could, by putting the panels away.
+    for (const root in all) {
+      const { hidden, ...rest } = all[root] as Layout & { hidden?: boolean }
+      if (hidden !== undefined) all[root] = { ...rest, zoom: hidden ? 'chat' : undefined }
+    }
     // Saved when every closed panel was kept, out of sight: now only one is, with nothing else open.
     for (const root in all) {
       const tree = normalize(all[root].tree, all[root].focus)
@@ -504,7 +512,7 @@ function fresh(): Layout {
   let last: Layout | undefined
   for (const l of Object.values(layouts())) if ((l.used ?? 0) > (last?.used ?? 0)) last = l
   if (!last) return EMPTY
-  return { tree: normalize(mapGroups(last.tree, (g) => ({ type: 'group', id: g.id, views: [] })), last.focus), hidden: true }
+  return { tree: normalize(mapGroups(last.tree, (g) => ({ type: 'group', id: g.id, views: [] })), last.focus), zoom: 'chat' }
 }
 
 export function updateLayout(ws: Ws, change: (l: Layout) => Layout): void {
@@ -513,22 +521,42 @@ export function updateLayout(ws: Ws, change: (l: Layout) => Layout): void {
   if (after === before) return
   // Its group may have closed, or gone with a chat not opened for a while.
   if (after.focus && !groupsOf(after.tree).some((g) => g.id === after.focus)) after = { ...after, focus: undefined }
+  if (after.zoom && after.zoom !== 'chat' && !groupsOf(after.tree).some((g) => g.id === after.zoom)) after = { ...after, zoom: undefined }
   const next = { ...layouts(), [wsKey(ws)]: after }
   setLayouts(next)
   clearTimeout(saveTimer)
   saveTimer = setTimeout(save, 300)
 }
 
-/** What a chat has on screen: its panels around it as the screen's width lays them out, or just itself with them hidden. */
-export function screenTree(ws: Ws, session: string): Node {
+/**
+ * What a chat has on screen: its panels around it as the screen's width lays them out, or just the pane filling the
+ * screen. A panel it doesn't see can't fill it, so it shows them all then. With `unzoomed`, as it would be with no
+ * panel filling the screen; put away, they stay put away.
+ */
+export function screenTree(ws: Ws, session: string, unzoomed = false): Node {
   const l = layoutOf(ws)
-  if (l.hidden) return CHAT
+  if (l.zoom === 'chat') return CHAT
   const tree = shownTree(l.tree, session)
-  return wide() ? tree : narrowTree(tree, l)
+  const screen = wide() ? tree : narrowTree(tree, l)
+  if (unzoomed || !groupsOf(tree).some((g) => g.id === l.zoom)) return screen
+  // On narrow screens every panel is in the one group.
+  return wide() ? groupsOf(tree).find((g) => g.id === l.zoom)! : groupsOf(screen)[0]
+}
+
+/**
+ * With `leaf` ('chat' or a group) on screen: whatever else was filling it gives way. On narrow screens every panel
+ * is in the one group, so one filling the screen hides only the chat.
+ */
+export function uncover(l: Layout, leaf: string): Layout {
+  if (!l.zoom || l.zoom === leaf || (!wide() && leaf !== 'chat' && l.zoom !== 'chat')) return l
+  return { ...l, zoom: undefined }
 }
 
 /** Whether a chat's panels are on screen. */
 export const panelsShown = (ws: Ws, session: string) => groupsOf(screenTree(ws, session)).length > 0
+
+/** Whether a chat has any panels, on screen or put away. */
+export const hasPanels = (ws: Ws, session: string) => groupsOf(shownTree(layoutOf(ws).tree, session)).length > 0
 
 /** Whether a view is on screen beside a chat: its group's tab showing, with panels shown. */
 export const viewShown = (ws: Ws, session: string, key: string) => groupsOf(screenTree(ws, session)).some((g) => activeOf(g) === key)
@@ -562,7 +590,7 @@ export function placeTerminals(ws: Ws, ids: string[]): void {
       tree = open ? addToGroup(tree, placed.group, v, false) : placed.tree
     }
     if (tree === l.tree) return l
-    return { ...l, tree, hidden: l.hidden || !viewsOf(tree).length }
+    return { ...l, tree, zoom: viewsOf(tree).length ? l.zoom : 'chat' }
   })
 }
 
@@ -585,7 +613,7 @@ export async function openTerminal(ws: Ws, session: string, cwd: string, where?:
         : where && groups.some((g) => g.id === where.group)
           ? { tree: addToGroup(tree, where.group, view), group: where.group }
           : place(tree, session, view, focused(l, tree, session), 'bottom')
-    return { ...l, tree: placed.tree, focus: placed.group, hidden: false }
+    return uncover({ ...l, tree: placed.tree, focus: placed.group }, placed.group)
   })
   setFocusRequest(viewKey(view))
 }
@@ -601,10 +629,10 @@ export function openView(ws: Ws, view: View, from?: string): void {
     const session = sessionOf(view) ?? ''
     const into = !at && from ? pickedInto(l.tree, session, from) : undefined
     if (from) picked.set(from, key)
-    if (at) return { ...l, tree: setActive(l.tree, key), focus: at.id, hidden: false }
-    if (into) return { ...l, tree: addToGroup(l.tree, into, view), focus: into, hidden: false }
+    if (at) return uncover({ ...l, tree: setActive(l.tree, key), focus: at.id }, at.id)
+    if (into) return uncover({ ...l, tree: addToGroup(l.tree, into, view), focus: into }, into)
     const placed = place(l.tree, session, view, focused(l, l.tree, session), 'right')
-    return { ...l, tree: placed.tree, focus: placed.group, hidden: false }
+    return uncover({ ...l, tree: placed.tree, focus: placed.group }, placed.group)
   })
   setFocusRequest(key)
 }
@@ -655,7 +683,8 @@ export function setFileMode(ws: Ws, view: FileView, mode: NonNullable<FileView['
 
 /**
  * Notes a chat being opened in a workspace. Other chats' tasks, plans and attachments stay, hidden,
- * for when they're opened again, unless they haven't been for a while. Nothing this chat shows changes.
+ * for when they're opened again, unless they haven't been for a while. A panel filling the screen gives way: it was for
+ * the chat before, and would hide this one.
  */
 export function openedIn(ws: Ws, session: string): void {
   updateLayout(ws, (l) => {
@@ -663,7 +692,7 @@ export function openedIn(ws: Ws, session: string): void {
     const recent = [session, ...(l.recent ?? []).filter((s) => s !== session)].slice(0, RECENT_CHATS)
     let tree = l.tree
     for (const v of viewsOf(tree)) if (sessionOf(v) && !recent.includes(sessionOf(v)!)) tree = removeView(tree, viewKey(v))
-    return { ...l, tree, recent, used: Date.now() }
+    return { ...l, tree, recent, used: Date.now(), zoom: l.zoom === 'chat' ? l.zoom : undefined }
   })
 }
 
@@ -680,12 +709,13 @@ export function openPreview(ws: Ws, port: number, opts: { name?: string; path?: 
     const found = viewsOf(l.tree).find((v): v is PreviewView => v.kind === 'preview' && v.id === id)
     if (found) {
       const view: PreviewView = { ...found, name: opts.name ?? found.name, path: opts.path ?? found.path, nav: (found.nav ?? 0) + 1 }
-      return { ...l, tree: setActive(replaceView(l.tree, view), viewKey(view)), hidden: false }
+      return uncover({ ...l, tree: setActive(replaceView(l.tree, view), viewKey(view)) }, groupOf(l.tree, viewKey(view))!.id)
     }
     const view: View = { kind: 'preview', id, name: opts.name, path: opts.path }
     // Focus stays where it was.
     const session = opts.session ?? ''
-    return { ...l, tree: place(l.tree, session, view, focused(l, l.tree, session), 'right').tree, hidden: false }
+    const placed = place(l.tree, session, view, focused(l, l.tree, session), 'right')
+    return uncover({ ...l, tree: placed.tree }, placed.group)
   })
 }
 
@@ -707,11 +737,11 @@ export function reloadPreview(ws: Ws, view: PreviewView): void {
  * if the shell couldn't be started.
  */
 export async function togglePanels(ws: Ws, session: string, cwd: string): Promise<void> {
-  if (panelsShown(ws, session)) return updateLayout(ws, (l) => ({ ...l, hidden: true }))
+  if (panelsShown(ws, session)) return updateLayout(ws, (l) => ({ ...l, zoom: 'chat' }))
   const l = layoutOf(ws)
   const groups = groupsOf(shownTree(l.tree, session))
   if (!groups.length) return openTerminal(ws, session, cwd)
-  updateLayout(ws, (l) => ({ ...l, hidden: false }))
+  updateLayout(ws, (l) => ({ ...l, zoom: undefined }))
   const g = groups.find((g) => g.id === l.focus) ?? groups[0]
   setFocusRequest(activeOf(g))
 }
