@@ -5,6 +5,7 @@ import { wrapPaste } from '../shared/pastes.ts'
 import { BashStreams } from './bashStream.ts'
 import { readContext, readLimits } from './claudeProbe.ts'
 import { message } from './errors.ts'
+import { fakeQuery } from './fakeClaude.ts'
 import { MessageQueue } from './queue.ts'
 import type { KnownMessage, LiveSnapshot } from './runnerProtocol.ts'
 import { AutoChecks } from './session/checks.ts'
@@ -136,7 +137,7 @@ export class LiveSession {
       (toolUseId) => this.checks.done(toolUseId),
     )
 
-    this.agent = query({
+    this.agent = (FAKE ? fakeQuery : query)({
       prompt: this.queue,
       options: sdkOptions({
         id: this.id,
@@ -549,6 +550,9 @@ export class LiveSession {
     for (const listener of this.listeners) listener(event)
   }
 }
+
+/** Scripted turns instead of Claude Code, for trying the transcript out (see fakeClaude.ts). */
+const FAKE = process.env.BADGER_FAKE_CLAUDE === '1'
 
 interface Agent {
   description: string
