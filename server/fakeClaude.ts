@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 
 /**
@@ -6,8 +7,9 @@ import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/c
  * scripted turn, streamed as Claude Code streams it, with nothing sent to a model. Text and thinking come token by
  * token, tool calls' inputs stream in, parallel calls' results arrive out of order, and quick calls follow one
  * another faster than a row can open. What's sent picks the turn: a number repeats its rounds that many times,
- * "slow" stretches every pause, "parallel N" runs N calls at once. Stop interrupts it as it would Claude, and a
- * message sent while it works waits in the queue for the next turn.
+ * "slow" stretches every pause, "parallel N" runs N calls at once, and "write" streams a long JSON input, a Write
+ * and an Edit instead. Stop interrupts it as it would Claude, and a message sent while it works waits in the queue for
+ * the next turn.
  *
  * Nothing's saved, so a fake chat lasts as long as the server. Asking how much of the plan is used, or anything else
  * that starts a Claude Code process of its own, still asks the real one.
@@ -77,6 +79,7 @@ class Turn {
   private readonly rounds: number
   private readonly slow: number
   private readonly parallel: number
+  private readonly write: boolean
 
   constructor(
     private sessionId: string,
@@ -87,6 +90,26 @@ class Turn {
     this.rounds = Math.min(20, Number(/\b(\d+)\b/.exec(text.replace(/parallel\s+\d+/i, ''))?.[1] ?? 2))
     this.slow = /\bslow\b/i.test(text) ? 4 : 1
     this.parallel = Math.max(1, Math.min(12, Number(/parallel\s+(\d+)/i.exec(text)?.[1] ?? 4)))
+    this.write = /\bwrite\b/i.test(text)
+  }
+
+  /**
+   * A long MCP input, then a file written and edited: code highlighted as it streams in, a few characters at a time
+   * as Claude's arrive.
+   */
+  private async *writes(): AsyncGenerator<SDKMessage> {
+    const code = readFileSync(new URL('../src/highlight.ts', import.meta.url), 'utf8')
+    const path = `${this.cwd}/src/scratch.ts`
+    for (const c of [
+      { id: toolId(), name: 'mcp__fake__evaluate_script', input: { pageId: 2, function: code.slice(0, 2500), waitForStableDom: false }, output: 'Script ran on page' },
+      { id: toolId(), name: 'Write', input: { file_path: path, content: code }, output: `File created successfully at: ${path}` },
+      { id: toolId(), name: 'Edit', input: { file_path: path, old_string: code.slice(0, 600), new_string: code.slice(0, 1800) }, output: 'The file has been updated.' },
+    ]) {
+      if (this.stop()) return
+      yield* this.callAll([c], 15, 6)
+      await this.pause(200)
+      yield this.result(c)
+    }
   }
 
   async *play(o: { mode: string; model: string }): AsyncGenerator<SDKMessage> {
@@ -99,6 +122,7 @@ class Turn {
   private async *steps(): AsyncGenerator<SDKMessage> {
     const stop = this.stop
     yield* this.say('thinking', 'Working out what to look at first, then reading a few files at once to see how the scrolling hangs together.')
+    if (this.write) return yield* this.writes()
     for (let round = 0; round < this.rounds && !stop(); round++) {
       yield* this.say('text', `Round ${round + 1}: reading ${this.parallel} things at once.`)
       // Parallel calls: one message's calls stream in together, then their results come back out of order.
@@ -177,15 +201,15 @@ class Turn {
   }
 
   /** One message's tool calls, each one's input streaming in before the next starts. */
-  private async *callAll(calls: Call[], step = 30): AsyncGenerator<SDKMessage> {
+  private async *callAll(calls: Call[], step = 30, size = 12): AsyncGenerator<SDKMessage> {
     if (this.stop()) return
     yield* this.start()
     for (const [index, c] of calls.entries()) {
       yield this.event({ type: 'content_block_start', index, content_block: { type: 'tool_use', id: c.id, name: c.name, input: {} } })
       const json = JSON.stringify(c.input)
-      for (let at = 0; at < json.length; at += 12) {
+      for (let at = 0; at < json.length; at += size) {
         await this.pause(step)
-        yield this.event({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: json.slice(at, at + 12) } })
+        yield this.event({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: json.slice(at, at + size) } })
         if (this.stop()) return
       }
       yield this.event({ type: 'content_block_stop', index })

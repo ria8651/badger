@@ -4,6 +4,8 @@
 
 mod config;
 mod connection;
+#[cfg(debug_assertions)]
+mod drive;
 mod frames;
 mod node;
 mod notification;
@@ -39,6 +41,8 @@ fn main() {
             connection::remember_loading_page(app.handle(), window.url()?);
             connection::open(app.handle());
             updater::start(app.handle());
+            #[cfg(debug_assertions)]
+            drive::start(app.handle());
             Ok(())
         })
         .on_menu_event(connection::on_menu)
