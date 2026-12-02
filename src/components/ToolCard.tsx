@@ -219,8 +219,14 @@ export function ToolInput(props: {
 }) {
   const Code = (p: { text: string; lang?: string }) =>
     props.live ? <LiveOutput text={p.text} lang={p.lang} class="max-h-96" /> : <Pre text={p.text} lang={p.lang} />
+  // Still arriving, without the quotes and brackets that close it as far as it's got: they'd sit after each character
+  // that arrives, so the text wouldn't only grow, and its highlighting would start over every time.
+  const json = () => {
+    const text = JSON.stringify(props.input, null, 2)
+    return props.live ? text.replace(/[\s"\]}]+$/, '') : text
+  }
   return (
-    <Switch fallback={<Code text={JSON.stringify(props.input, null, 2)} lang="json" />}>
+    <Switch fallback={<Code text={json()} lang="json" />}>
       <Match when={props.name === 'Bash'}>
         <Code text={str(props.input.command)} lang="shellscript" />
       </Match>
