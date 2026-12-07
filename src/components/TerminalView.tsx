@@ -73,6 +73,7 @@ export function TerminalView(props: {
   const id = props.id
 
   onMount(() => {
+    const open = (_e: MouseEvent, uri: string) => window.open(uri, '_blank', 'noopener')
     const term = new Terminal({
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono'),
       fontSize: 12,
@@ -81,10 +82,12 @@ export function TerminalView(props: {
       cursorBlink: true,
       macOptionIsMeta: true,
       theme: theme(),
+      // OSC 8 links, like Claude Code's login link. xterm's default asks with confirm(), which the app can't show.
+      linkHandler: { activate: open },
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
-    term.loadAddon(new WebLinksAddon((_e, uri) => window.open(uri, '_blank', 'noopener')))
+    term.loadAddon(new WebLinksAddon(open))
     term.open(el)
     muteQueryReplies(term)
 
