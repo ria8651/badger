@@ -249,14 +249,24 @@ export function contextChip(chip: Chip): ContextChip {
   }
 }
 
+/** How long nothing has to stream before the working line shows. */
+const WORKING_AFTER_MS = 250
+
 export function WorkingLine(props: { detail?: string }) {
+  // Only once the wait lasts: between one block and the next, or a quick call and its result, nothing streams for a
+  // moment, and the line popping in and out for it jumps the transcript.
+  const [shown, setShown] = createSignal(false)
+  const timer = setTimeout(() => setShown(true), WORKING_AFTER_MS)
+  onCleanup(() => clearTimeout(timer))
   return (
-    <div class="mt-4 flex h-6 items-center gap-2 text-ui text-fg-3">
-      <LiveDot /> Working
-      <Show when={props.detail}>
-        <span class="min-w-0 truncate font-mono text-xs">{props.detail}</span>
-      </Show>
-    </div>
+    <Show when={shown()}>
+      <div class="mt-4 flex h-6 items-center gap-2 text-ui text-fg-3">
+        <LiveDot /> Working
+        <Show when={props.detail}>
+          <span class="min-w-0 truncate font-mono text-xs">{props.detail}</span>
+        </Show>
+      </div>
+    </Show>
   )
 }
 

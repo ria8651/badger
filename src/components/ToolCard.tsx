@@ -1,4 +1,4 @@
-import { For, Index, Match, Show, Switch, createContext, createEffect, createMemo, createSignal, on, onCleanup, useContext, type JSX } from 'solid-js'
+import { For, Index, Match, Show, Switch, children, createContext, createEffect, createMemo, createSignal, on, onCleanup, useContext, type JSX } from 'solid-js'
 import { resolvePath, useOpenFile } from '../fileLinks.ts'
 import { PathLink } from './PathLink.tsx'
 import { highlightWhenSeen, highlighted, languageOf } from '../highlight.ts'
@@ -151,6 +151,8 @@ export function resultImages(content: unknown): string[] {
     return b.source?.type === 'base64' ? [`data:${b.source.media_type};base64,${b.source.data}`] : []
   })
 }
+
+const sameUrls = (a: string[], b: string[]) => a.length === b.length && a.every((url, i) => url === b[i])
 
 /** What Claude saw: the images it was shown, small, each opening full size. */
 function ResultImages(props: { urls: string[]; class: string }) {
@@ -386,13 +388,22 @@ export function Disclosure(props: {
         {props.trailing}
         <ChevronRight class={`size-3.5 shrink-0 text-fg-3 transition-transform ${open() ? 'rotate-90' : ''}`} />
       </button>
-      <Show when={open()} fallback={props.peek && <div class="mt-1 mb-2 pl-4">{props.peek}</div>}>
+      <Show when={open()} fallback={<Peek>{props.peek}</Peek>}>
         <div class="mt-1 mb-2 space-y-2 pl-4">
           <RowId.Provider value={props.id}>{props.children}</RowId.Provider>
         </div>
       </Show>
     </div>
   )
+}
+
+/**
+ * What a folded row shows under it, made when it folds and kept until it opens: not each time it's read, so it isn't
+ * rebuilt whenever the row's props change.
+ */
+function Peek(props: { children?: JSX.Element }) {
+  const peek = children(() => props.children)
+  return <>{peek() && <div class="mt-1 mb-2 pl-4">{peek()}</div>}</>
 }
 
 type ToolProps = {
@@ -474,6 +485,9 @@ export function ToolCard(props: ToolProps) {
     return seconds >= 60 ? duration(seconds) : undefined
   }
 
+  // Kept while they're the same: every message builds the results anew, and a new <img> for an image already shown flickers.
+  const images = createMemo(() => (props.result ? resultImages(props.result.content) : []), [], { equals: sameUrls })
+
   const questions = () => (props.input.questions as Question[] | undefined) ?? []
   const answers = () =>
     props.name === 'AskUserQuestion' && props.result && !props.result.isError
@@ -521,8 +535,16 @@ export function ToolCard(props: ToolProps) {
           // Checking counts too, so a row doesn't fold between its input streaming in and its output starting.
           live={(status() === 'running' || status() === 'checking') && !props.task?.background}
           peek={
-            (live() && !props.task?.background && <LiveOutput text={live()!} class="max-h-40" />) ||
-            (props.result && resultImages(props.result.content).length > 0 && <ResultImages urls={resultImages(props.result.content)} class="max-h-40" />)
+            <Show
+              when={!props.task?.background && live()}
+              fallback={
+                <Show when={images().length}>
+                  <ResultImages urls={images()} class="max-h-40" />
+                </Show>
+              }
+            >
+              {(text) => <LiveOutput text={text()} class="max-h-40" />}
+            </Show>
           }
         >
           <ToolBody {...props} />
@@ -750,7 +772,8 @@ export function Pre(props: {
   // Filled by hand rather than by Solid, since highlighting replaces what's inside.
   createEffect(() => {
     code.textContent = shown()
-    onCleanup(highlightWhenSeen(code, shown(), props.lang))
+    // Straight away where it can be: a call's input replaces the one that streamed in, and shouldn't flash plain.
+    onCleanup(highlightWhenSeen(code, shown(), props.lang, true))
   })
   const numbers = () => {
     const lines = shown().split('\n').map((_, i) => String(props.from! + i))

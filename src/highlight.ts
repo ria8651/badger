@@ -10,11 +10,38 @@ import { createEffect, createSignal, onCleanup, untrack, type Accessor } from 's
 const MAX = 200_000
 
 let shiki: Promise<typeof import('./shiki.ts')> | undefined
-const load = () => (shiki ??= import('./shiki.ts'))
+/** Shiki once it's loaded, for highlighting without waiting. */
+let loaded: typeof import('./shiki.ts') | undefined
+const load = () => (shiki ??= import('./shiki.ts').then((m) => (loaded = m)))
 // Fetch it after first paint, so the first code block doesn't wait on it.
 if (typeof window !== 'undefined') (window.requestIdleCallback ?? setTimeout)(() => void load())
 
 const cache = new Map<string, string>()
+
+/** Past this, code that's just appeared waits a frame to be highlighted rather than holding up its first paint. */
+const NOW_MAX = 5_000
+
+function remember(key: string, html: string) {
+  if (cache.size > 500) cache.delete(cache.keys().next().value!)
+  cache.set(key, html)
+}
+
+/**
+ * Code as HTML without waiting, so code that's just appeared doesn't flash plain: done already, or short enough to do
+ * now that Shiki and its grammar have loaded. Undefined otherwise.
+ */
+function highlightNow(code: string, lang: string, keep = true): string | undefined {
+  const key = `${lang}\0${code}`
+  const hit = cache.get(key)
+  if (hit !== undefined || !loaded || code.length > NOW_MAX) return hit
+  try {
+    const html = loaded.toHtmlNow(code, lang)
+    if (html !== undefined && keep) remember(key, html)
+    return html
+  } catch (e) {
+    console.warn(`Couldn't highlight ${lang}`, e)
+  }
+}
 
 /** Extensions whose language Shiki names differently. */
 const byExtension: Record<string, string> = {
@@ -54,9 +81,7 @@ export async function highlight(code: string, lang: string | undefined, keep = t
   if (hit !== undefined) return hit
   try {
     const html = await (await load()).toHtml(code, lang)
-    if (html === undefined || !keep) return html
-    if (cache.size > 500) cache.delete(cache.keys().next().value!)
-    cache.set(key, html)
+    if (html !== undefined && keep) remember(key, html)
     return html
   } catch (e) {
     console.warn(`Couldn't highlight ${lang}`, e)
@@ -100,11 +125,19 @@ const LIVE_GAP = 150
  * out finished code.
  */
 export function highlighted(code: () => string, lang: () => string | undefined, keep = true): Accessor<{ code: string; html: string } | undefined> {
-  const [done, setDone] = createSignal<{ code: string; html: string }>()
-  let busy = false
-  let stopped = false
   /** What was last highlighted, or tried: nothing to do until one of them changes. */
   let last = ''
+  const first = untrack(() => {
+    const c = code()
+    const l = lang()?.toLowerCase()
+    const html = l && c ? highlightNow(c, l, keep) : undefined
+    if (html === undefined) return
+    last = `${l}\0${c}`
+    return { code: c, html }
+  })
+  const [done, setDone] = createSignal(first)
+  let busy = false
+  let stopped = false
   const run = () => {
     const c = code()
     const l = lang()?.toLowerCase()
@@ -138,12 +171,16 @@ export function highlighted(code: () => string, lang: () => string | undefined, 
   return done
 }
 
-/** Highlights the code in an element once it scrolls near the screen. Returns a function that stops it. */
-export function highlightWhenSeen(el: Element, code: string, lang: string | undefined): () => void {
+/**
+ * Highlights the code in an element once it scrolls near the screen. Returns a function that stops it. `now`: if it's
+ * short and its grammar has loaded, highlight it straight away, seen or not, for code that takes the place of code
+ * already showing; otherwise code already done shows straight away and the rest waits to be seen.
+ */
+export function highlightWhenSeen(el: Element, code: string, lang: string | undefined, now = false): () => void {
   lang = lang?.toLowerCase()
   if (!lang) return () => {}
-  // Already done: show it straight away, so re-rendered code doesn't flash plain.
-  const hit = cache.get(`${lang}\0${code}`)
+  // Done already, or quick to do with `now`: shown straight away, so it doesn't flash plain.
+  const hit = now ? highlightNow(code, lang) : cache.get(`${lang}\0${code}`)
   if (hit !== undefined) {
     el.innerHTML = hit
     return () => {}

@@ -5,11 +5,11 @@ import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/c
 /**
  * A stand-in for Claude Code, for trying the transcript out with BADGER_FAKE_CLAUDE=1: each message sent plays a
  * scripted turn, streamed as Claude Code streams it, with nothing sent to a model. Text and thinking come token by
- * token, tool calls' inputs stream in, parallel calls' results arrive out of order, and quick calls follow one
- * another faster than a row can open. What's sent picks the turn: a number repeats its rounds that many times,
- * "slow" stretches every pause, "parallel N" runs N calls at once, and "write" streams a long JSON input, a Write
- * and an Edit instead. Stop interrupts it as it would Claude, and a message sent while it works waits in the queue for
- * the next turn.
+ * token, tool calls' inputs stream in, parallel calls' results arrive out of order, quick calls follow one
+ * another faster than a row can open, and a screenshot comes back as an image while the turn carries on. What's sent
+ * picks the turn: a number repeats its rounds that many times, "slow" stretches every pause, "parallel N" runs N calls
+ * at once, and "write" streams a long JSON input, a Write and an Edit instead. Stop interrupts it as it would Claude,
+ * and a message sent while it works waits in the queue for the next turn.
  *
  * Nothing's saved, so a fake chat lasts as long as the server. Asking how much of the plan is used, or anything else
  * that starts a Claude Code process of its own, still asks the real one.
@@ -68,6 +68,9 @@ const LOREM =
 
 const THOUGHT =
   "So the scroll event can land after the content has grown back, which is why checking the height alone missed it. The guard has to go by what the reader did, not by what the numbers say.\n\nThat means the wheel, keys and a press that isn't on a control count as the reader; anything else moving it up just after the content changed is the content's doing. Worth checking the quick calls next, since they fold faster than a frame or two.\n\n"
+
+/** A screenshot, as an MCP tool's image comes back: inline, not at a URL. */
+const SCREENSHOT = readFileSync(new URL('../docs/screenshots/chat.png', import.meta.url)).toString('base64')
 
 const FILES = ['src/stickyScroll.ts', 'src/components/Chat.tsx', 'src/components/ToolCard.tsx', 'src/transcript/model.ts', 'server/session.ts', 'src/useChat.ts']
 
@@ -146,6 +149,20 @@ class Turn {
         if (stop()) return
         yield this.result(c)
       }
+      // An image, then more streaming after it: the thumbnail should stay as it is while the rest arrives.
+      const shot = {
+        id: toolId(),
+        name: 'mcp__fake__take_screenshot',
+        input: { pageId: 1 },
+        output: [
+          { type: 'text', text: 'Took a screenshot of the page' },
+          { type: 'image', source: { type: 'base64', media_type: 'image/png', data: SCREENSHOT } },
+        ],
+      }
+      yield* this.callAll([shot], 15)
+      await this.pause(150)
+      if (stop()) return
+      yield this.result(shot)
     }
     yield* this.say('thinking', 'That covers it. Writing it up: what changed, then what to watch for.')
     yield* this.say('text', `## Done\n\n${LOREM.repeat(3)}\n\n- One thing\n- Another thing\n- A third, rather longer, so it wraps across the column on a narrow pane.\n\n${LOREM}`)
@@ -272,7 +289,7 @@ interface Call {
   id: string
   name: string
   input: Record<string, unknown>
-  output: string
+  output: string | unknown[]
 }
 
 const toolId = () => `toolu_fake_${randomUUID().replaceAll('-', '').slice(0, 20)}`

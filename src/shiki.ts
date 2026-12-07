@@ -16,11 +16,19 @@ const highlighter = await createHighlighterCore({ themes: [theme], langs: [], en
 type Grammar = () => Promise<{ default: Parameters<typeof highlighter.loadLanguage>[0] }>
 const grammars: Record<string, Grammar> = { ...bundledLanguages, ...bundledLanguagesAlias } as never
 const loading = new Map<string, Promise<void>>()
+const ready = new Set<string>()
 
 /** Whether the language is one Shiki knows, with its grammar loaded. */
 async function loaded(lang: string): Promise<boolean> {
   if (!grammars[lang]) return false
-  if (!loading.has(lang)) loading.set(lang, grammars[lang]().then((m) => highlighter.loadLanguage(m.default)))
+  if (!loading.has(lang))
+    loading.set(
+      lang,
+      grammars[lang]().then(async (m) => {
+        await highlighter.loadLanguage(m.default)
+        ready.add(lang)
+      }),
+    )
   await loading.get(lang)
   return true
 }
@@ -28,6 +36,12 @@ async function loaded(lang: string): Promise<boolean> {
 /** Code as HTML: spans for its tokens and a <br> between lines, or undefined for a language Shiki doesn't know. */
 export async function toHtml(code: string, lang: string): Promise<string | undefined> {
   if (!(await loaded(lang))) return
+  return highlighter.codeToHtml(code, { lang, theme: 'badger', structure: 'inline' })
+}
+
+/** Code as HTML straight away, if its language's grammar has already loaded; undefined otherwise. */
+export function toHtmlNow(code: string, lang: string): string | undefined {
+  if (!ready.has(lang)) return
   return highlighter.codeToHtml(code, { lang, theme: 'badger', structure: 'inline' })
 }
 
