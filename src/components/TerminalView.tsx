@@ -83,7 +83,8 @@ export function TerminalView(props: {
       macOptionIsMeta: true,
       theme: theme(),
       // OSC 8 links, like Claude Code's login link. xterm's default asks with confirm(), which the app can't show.
-      linkHandler: { activate: open },
+      // Its text needn't be its address, so hovering shows where it goes.
+      linkHandler: { activate: open, hover: (_e, uri) => (el.title = uri), leave: () => (el.title = '') },
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
