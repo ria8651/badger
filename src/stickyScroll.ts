@@ -1,10 +1,10 @@
 import { onCleanup } from 'solid-js'
 import { recall, remember, settle } from './scrollMemory.ts'
 
-/** How long after the reader's wheel, keys or letting go a move up is still theirs: a smooth or momentum scroll. */
+/** How long after the reader's wheel up, keys or letting go a move up is still theirs: a smooth or momentum scroll. */
 const READER_GRACE_MS = 1000
-/** How long after what's in it changes a move up can be that change's doing rather than the reader's. */
-const CHANGE_GRACE_MS = 200
+/** How far a press on what's in it has to move before it's selecting past the edge rather than clicking. */
+const DRAG_PX = 4
 /** Pressing these sends, folds or types rather than scrolls, and what they change shouldn't count as the reader's. */
 const CONTROLS = 'button, a, input, textarea, select, label, [contenteditable="true"], [role="button"]'
 const SCROLL_KEYS = new Set(['ArrowUp', 'PageUp', 'Home', ' '])
@@ -14,8 +14,9 @@ const RELEASES = ['pointerup', 'pointercancel', 'pointermove', 'touchend', 'touc
 /**
  * Keeps a scrolling element at the bottom as what's in it grows, until it's scrolled up; reaching the bottom
  * again sticks it back. For a transcript streaming in. Give the element `ref`, `onScroll` and `onWheel`, and
- * call `follow` once what grows is on the page; to scroll it up from code, `unpin` first. Given a `key`, where it
- * was scrolled up to is remembered, for `restore`.
+ * call `follow` once what grows is on the page; to scroll it up from code, `unpin` first, as while it's stuck a move
+ * up the reader didn't make goes back to the bottom. Given a `key`, where it was scrolled up to is remembered, for
+ * `restore`.
  * It follows only while `when` holds: a new chat's folder picker, say, is read from the top.
  */
 export function createStickyScroll(key?: string, when: () => boolean = () => true) {
@@ -26,10 +27,6 @@ export function createStickyScroll(key?: string, when: () => boolean = () => tru
   let touchedAt = -Infinity
   let holding = false
   const readerMoved = () => holding || performance.now() - touchedAt < READER_GRACE_MS
-  /** When what's in it last changed: streamed in, opened or folded. */
-  let changedAt = -Infinity
-  const changed = () => (changedAt = performance.now())
-  const justChanged = () => performance.now() - changedAt < CHANGE_GRACE_MS
 
   const fromBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
   const toBottom = () => {
@@ -51,6 +48,23 @@ export function createStickyScroll(key?: string, when: () => boolean = () => tru
     }
     for (const type of RELEASES) addEventListener(type, release)
   }
+  /** A press on what's in it holds on once it drags, selecting past the edge: a click on the text moves nothing. */
+  const press = (down: PointerEvent) => {
+    const drag = (e: PointerEvent) => {
+      if (!e.buttons) return done()
+      if (Math.abs(e.clientY - down.clientY) + Math.abs(e.clientX - down.clientX) < DRAG_PX) return
+      done()
+      hold()
+    }
+    const done = () => {
+      removeEventListener('pointermove', drag)
+      removeEventListener('pointerup', done)
+      removeEventListener('pointercancel', done)
+    }
+    addEventListener('pointermove', drag)
+    addEventListener('pointerup', done)
+    addEventListener('pointercancel', done)
+  }
   // Keys scroll it wherever the focus is, short of something being typed in.
   const onKey = (e: KeyboardEvent) => {
     if (SCROLL_KEYS.has(e.key) && !(e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]'))) touched()
@@ -61,45 +75,44 @@ export function createStickyScroll(key?: string, when: () => boolean = () => tru
   return {
     ref: (el: HTMLElement) => {
       scroller = el
-      // What the reader can scroll it with besides the wheel and keys: the scrollbar or selecting past the edge (a mouse
-      // press, but not on a control, whose clicks fold and send), or a finger moving, wherever it started.
-      el.addEventListener('pointerdown', (e) => e.pointerType === 'mouse' && !onControl(e) && hold())
+      // What the reader can scroll it with besides the wheel and keys: the scrollbar (a press past its content box; an
+      // overlay scrollbar's drag counts once it moves), selecting past the edge (a press that drags, but not on a
+      // control, whose clicks fold and send), or a finger moving, wherever it started.
+      el.addEventListener('pointerdown', (e) => {
+        if (e.pointerType !== 'mouse' || onControl(e)) return
+        if (e.target === el && (e.offsetX >= el.clientWidth || e.offsetY >= el.clientHeight)) hold()
+        else press(e)
+      })
       el.addEventListener('touchmove', hold, { passive: true })
+      // And focus moving to something in it from the keyboard, e.g. Shift+Tab out of the composer, which scrolls to it.
+      el.addEventListener('focusin', (e) => e.target instanceof Element && e.target.matches(':focus-visible') && touched())
     },
     // Moving up unsticks; reaching the bottom again resticks.
     onScroll: () => {
       const top = scroller.scrollTop
       if (top < lastTop - 0.5) {
-        // Unless it's what's in it changing, not the reader: content shrinking pulls scrollTop in, a thought folding up
-        // or the composer emptying on send, and in WebKit the scroll event can come after what follows has grown it
-        // again, short of the bottom.
-        if (pinned && justChanged() && !readerMoved() && when()) return toBottom()
+        // Unless the reader didn't do anything that scrolls up: then it's what's in it, and it goes back. Content
+        // shrinking pulls scrollTop in, a thought folding up or the composer emptying on send, and in WebKit the scroll
+        // event can come after what follows has grown it again, short of the bottom. WebKit's scrolling can also put
+        // back where a fling ended, after what's in it grew under the fling and this moved it to the new bottom.
+        if (pinned && !readerMoved() && when()) return toBottom()
         if (fromBottom() > 1) pinned = false
       } else if (fromBottom() < 24) pinned = true
       lastTop = top
       if (key) remember(key, pinned ? undefined : top)
     },
-    // Unstick on the gesture itself, before streamed content can push the bottom away.
+    // Unstick on the gesture itself, before streamed content can push the bottom away. Only a wheel up counts: one
+    // down doesn't make a move up the reader's.
     onWheel: (e: WheelEvent) => {
+      if (e.deltaY >= 0) return
       touched()
-      if (e.deltaY < 0 && scroller.scrollHeight > scroller.clientHeight) pinned = false
+      if (scroller.scrollHeight > scroller.clientHeight) pinned = false
     },
     /** Follows anything that changes size while stuck, for the owner's lifetime: messages, streaming, blocks opening. */
     follow: (...els: Element[]) => {
-      const observer = new ResizeObserver(() => {
-        changed()
-        if (pinned && when()) toBottom()
-      })
-      // A resize is only seen after the scroll it causes, so changes are also noted as they're made.
-      const mutations = new MutationObserver(changed)
-      for (const el of els) {
-        observer.observe(el)
-        mutations.observe(el, { childList: true, characterData: true, subtree: true })
-      }
-      onCleanup(() => {
-        observer.disconnect()
-        mutations.disconnect()
-      })
+      const observer = new ResizeObserver(() => pinned && when() && toBottom())
+      for (const el of els) observer.observe(el)
+      onCleanup(() => observer.disconnect())
     },
     /** Sticks it to the bottom and goes there, e.g. on sending. */
     pin: () => {
