@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { replay } from './fakeReplay.ts'
 
 /**
  * A stand-in for Claude Code, for trying the transcript out with BADGER_FAKE_CLAUDE=1: each message sent plays a
@@ -8,8 +9,11 @@ import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/c
  * token, tool calls' inputs stream in, parallel calls' results arrive out of order, quick calls follow one
  * another faster than a row can open, and a screenshot comes back as an image while the turn carries on. What's sent
  * picks the turn: a number repeats its rounds that many times, "slow" stretches every pause, "parallel N" runs N calls
- * at once, and "write" streams a long JSON input, a Write and an Edit instead. Stop interrupts it as it would Claude,
- * and a message sent while it works waits in the queue for the next turn.
+ * at once, "write" streams a long JSON input, a Write and an Edit instead, and "agents N" starts N subagents at once,
+ * whose work comes in interleaved while their rows are open. "replay <session id or path>" plays back a turn of a real
+ * chat, subagents and all (fakeReplay.ts): the first that started one, or with "turn N" the Nth, and "x4" plays it
+ * four times as fast. Stop interrupts it as it would Claude, and a message sent while it works waits in the queue for
+ * the next turn.
  *
  * Nothing's saved, so a fake chat lasts as long as the server. Asking how much of the plan is used, or anything else
  * that starts a Claude Code process of its own, still asks the real one.
@@ -67,7 +71,7 @@ const LOREM =
   'The transcript follows the bottom while this streams in, and stays put once you scroll up to read. Rows open as their calls run and fold once they finish, staying open long enough to read what they were. '
 
 const THOUGHT =
-  "So the scroll event can land after the content has grown back, which is why checking the height alone missed it. The guard has to go by what the reader did, not by what the numbers say.\n\nThat means the wheel, keys and a press that isn't on a control count as the reader; anything else moving it up just after the content changed is the content's doing. Worth checking the quick calls next, since they fold faster than a frame or two.\n\n"
+  "So the scroll event can land after the content has grown back, which is why checking the height alone missed it. The guard has to go by what the reader did, not by what the numbers say.\n\nThat means a wheel up, keys and a drag count as the reader; anything else moving it up while it's stuck is the content's doing. Worth checking the quick calls next, since they fold faster than a frame or two.\n\n"
 
 /** A screenshot, as an MCP tool's image comes back: inline, not at a URL. */
 const SCREENSHOT = readFileSync(new URL('../docs/screenshots/chat.png', import.meta.url)).toString('base64')
@@ -83,6 +87,8 @@ class Turn {
   private readonly slow: number
   private readonly parallel: number
   private readonly write: boolean
+  private readonly agents: number
+  private readonly replay?: { session: string; turn?: number; speed: number }
 
   constructor(
     private sessionId: string,
@@ -90,10 +96,63 @@ class Turn {
     text: string,
     private stop: () => boolean,
   ) {
-    this.rounds = Math.min(20, Number(/\b(\d+)\b/.exec(text.replace(/parallel\s+\d+/i, ''))?.[1] ?? 2))
+    this.rounds = Math.min(20, Number(/\b(\d+)\b/.exec(text.replace(/(parallel|agents)\s+\d+/gi, ''))?.[1] ?? 2))
     this.slow = /\bslow\b/i.test(text) ? 4 : 1
     this.parallel = Math.max(1, Math.min(12, Number(/parallel\s+(\d+)/i.exec(text)?.[1] ?? 4)))
     this.write = /\bwrite\b/i.test(text)
+    this.agents = Math.min(12, Number(/\bagents\s+(\d+)/i.exec(text)?.[1] ?? 0))
+    const session = /\breplay\s+(\S+)/i.exec(text)?.[1]
+    const turn = /\bturn\s+(\d+)/i.exec(text)?.[1]
+    if (session) this.replay = { session, turn: turn ? Number(turn) : undefined, speed: Number(/\bx(\d+(?:\.\d+)?)\b/.exec(text)?.[1] ?? 1) }
+  }
+
+  /**
+   * Subagents run in parallel, in the foreground: each one's messages come whole (Claude Code doesn't stream a
+   * subagent's text), interleaved with the others', a step every so often, until each hands back its report.
+   */
+  private async *subagents(): AsyncGenerator<SDKMessage> {
+    yield* this.say('text', `Starting ${this.agents} agents at once.`)
+    const calls = Array.from({ length: this.agents }, (_, i): Call => ({
+      id: toolId(),
+      name: 'Agent',
+      input: {
+        description: `Look into part ${i + 1}`,
+        subagent_type: i % 2 ? 'Explore' : 'general-purpose',
+        prompt: `Find out how part ${i + 1} of the scrolling works, and report back what you find.`,
+      },
+      output: '',
+    }))
+    yield* this.callAll(calls)
+    const agents = calls.map((c, i) => ({ c, n: i + 1, taskId: `a${randomUUID().replaceAll('-', '').slice(0, 16)}`, steps: this.rounds * 2 + i, done: 0 }))
+    for (const a of agents) {
+      yield this.system({ subtype: 'task_started', task_id: a.taskId, tool_use_id: a.c.id, description: a.c.input.description, task_type: 'local_agent' })
+    }
+    let tick = 0
+    while (agents.some((a) => a.done <= a.steps)) {
+      for (const a of agents) {
+        if (this.stop()) return
+        if (a.done > a.steps || (tick + agents.indexOf(a)) % 2) continue
+        await this.pause(120)
+        if (a.done === a.steps) {
+          a.done++
+          const report = `Part ${a.n} checked: ${LOREM}`
+          a.c.output = [{ type: 'text', text: report }, { type: 'text', text: `agentId: ${a.taskId}` }]
+          yield this.system({ subtype: 'task_notification', task_id: a.taskId, tool_use_id: a.c.id, status: 'completed', summary: report, usage: { total_tokens: 12_000, tool_uses: a.steps } })
+          yield this.result(a.c)
+          continue
+        }
+        const step = this.call(a.done + agents.indexOf(a))
+        step.parent = a.c.id
+        yield this.assistant([{ type: 'text', text: `Step ${a.done + 1}: checking ${FILES[a.done % FILES.length]}.\n\n${a.done % 3 ? '' : THOUGHT}` }], a.c.id)
+        yield this.assistant([{ type: 'tool_use', id: step.id, name: step.name, input: step.input }], a.c.id)
+        this.pending.set(step.id, step)
+        await this.pause(80)
+        yield this.result(step)
+        a.done++
+        yield this.system({ subtype: 'task_progress', task_id: a.taskId, tool_use_id: a.c.id, description: `Checking ${FILES[a.done % FILES.length]}`, usage: { total_tokens: a.done * 1500, tool_uses: a.done } })
+      }
+      tick++
+    }
   }
 
   /**
@@ -117,7 +176,14 @@ class Turn {
 
   async *play(o: { mode: string; model: string }): AsyncGenerator<SDKMessage> {
     yield this.system({ subtype: 'init', cwd: this.cwd, model: o.model, permissionMode: o.mode, tools: [], mcp_servers: [] })
-    yield* this.steps()
+    if (this.replay) {
+      try {
+        yield* replay({ ...this.replay, sessionId: this.sessionId, stop: this.stop })
+      } catch (e) {
+        yield* this.say('text', `Couldn't replay that: ${(e as Error).message}`)
+      }
+    }
+    else yield* this.steps()
     if (this.stop()) return yield* this.interrupted()
     yield this.ended('success')
   }
@@ -126,6 +192,11 @@ class Turn {
     const stop = this.stop
     yield* this.say('thinking', 'Working out what to look at first, then reading a few files at once to see how the scrolling hangs together.')
     if (this.write) return yield* this.writes()
+    if (this.agents) {
+      yield* this.subagents()
+      if (this.stop()) return
+      return yield* this.say('text', `## Done\n\n${LOREM.repeat(2)}`)
+    }
     for (let round = 0; round < this.rounds && !stop(); round++) {
       yield* this.say('text', `Round ${round + 1}: reading ${this.parallel} things at once.`)
       // Parallel calls: one message's calls stream in together, then their results come back out of order.
@@ -251,7 +322,7 @@ class Turn {
     return {
       type: 'user',
       message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: c.id, content: cut ?? c.output, ...(cut ? { is_error: true } : {}) }] },
-      parent_tool_use_id: null,
+      parent_tool_use_id: c.parent ?? null,
       uuid: randomUUID(),
       session_id: this.sessionId,
       tool_use_result: cut ?? c.output,
@@ -262,11 +333,13 @@ class Turn {
     return { type: 'user', message: { role: 'user', content: [{ type: 'text', text }] }, parent_tool_use_id: null, uuid: randomUUID(), session_id: this.sessionId } as unknown as SDKMessage
   }
 
-  private assistant(content: unknown[]): SDKMessage {
+  /** One of Claude's messages, or with `parent`, one of the subagent's that call started. */
+  private assistant(content: unknown[], parent?: string): SDKMessage {
+    const id = parent ? `msg_fake_${randomUUID()}` : this.messageId
     return {
       type: 'assistant',
-      message: { id: this.messageId, type: 'message', role: 'assistant', model: 'fake', content, stop_reason: null, usage: { input_tokens: 0, output_tokens: 0 } },
-      parent_tool_use_id: null,
+      message: { id, type: 'message', role: 'assistant', model: 'fake', content, stop_reason: null, usage: { input_tokens: 0, output_tokens: 0 } },
+      parent_tool_use_id: parent ?? null,
       uuid: randomUUID(),
       session_id: this.sessionId,
     } as unknown as SDKMessage
@@ -290,6 +363,8 @@ interface Call {
   name: string
   input: Record<string, unknown>
   output: string | unknown[]
+  /** The subagent call it was made in. */
+  parent?: string
 }
 
 const toolId = () => `toolu_fake_${randomUUID().replaceAll('-', '').slice(0, 20)}`
