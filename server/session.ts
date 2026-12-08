@@ -5,7 +5,6 @@ import { wrapPaste } from '../shared/pastes.ts'
 import { BashStreams } from './bashStream.ts'
 import { readContext, readLimits } from './claudeProbe.ts'
 import { message } from './errors.ts'
-import { fakeQuery } from './fakeClaude.ts'
 import { MessageQueue } from './queue.ts'
 import type { KnownMessage, LiveSnapshot } from './runnerProtocol.ts'
 import { AutoChecks } from './session/checks.ts'
@@ -16,6 +15,10 @@ import { Permissions } from './session/permissions.ts'
 import { WorktreeSetup } from './session/worktreeSetup.ts'
 import { sessionInfo } from './sessionInfo.ts'
 import { inaccessible } from './workspace.ts'
+
+/** Scripted turns instead of Claude Code, for trying the transcript out (see fakeClaude.ts). Only imported when asked
+ * for: the app leaves it out, with the repo files it reads. */
+const fakeQuery = process.env.BADGER_FAKE_CLAUDE === '1' ? (await import('./fakeClaude.ts')).fakeQuery : undefined
 
 /** Close an idle Claude Code process after this long; the next message resumes it. */
 const IDLE_CLOSE_MS = 15 * 60 * 1000
@@ -137,7 +140,7 @@ export class LiveSession {
       (toolUseId) => this.checks.done(toolUseId),
     )
 
-    this.agent = (FAKE ? fakeQuery : query)({
+    this.agent = (fakeQuery ?? query)({
       prompt: this.queue,
       options: sdkOptions({
         id: this.id,
@@ -550,9 +553,6 @@ export class LiveSession {
     for (const listener of this.listeners) listener(event)
   }
 }
-
-/** Scripted turns instead of Claude Code, for trying the transcript out (see fakeClaude.ts). */
-const FAKE = process.env.BADGER_FAKE_CLAUDE === '1'
 
 interface Agent {
   description: string

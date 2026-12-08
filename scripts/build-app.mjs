@@ -58,7 +58,8 @@ run('pnpm', ['build'])
 rmSync(STAGE, { recursive: true, force: true })
 mkdirSync(SERVER, { recursive: true })
 for (const path of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'server', 'shared', 'dist']) {
-  cpSync(path, join(SERVER, path), { recursive: true })
+  // Not the fake Claude, which is for trying things out from a checkout (see server/fakeClaude.ts).
+  cpSync(path, join(SERVER, path), { recursive: true, filter: (src) => !/^server\/fake[A-Z]\w*\.ts$/.test(src) })
 }
 // Hoisted, so the copy has real folders rather than pnpm's symlinks.
 run('pnpm', ['install', '--prod', '--frozen-lockfile', '--config.node-linker=hoisted'], SERVER)
