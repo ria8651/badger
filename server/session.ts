@@ -406,8 +406,9 @@ export class LiveSession {
       }
     }
     if (msg.type === 'system' && 'permissionMode' in msg && msg.permissionMode) {
-      const mode = msg.permissionMode as PermissionMode
-      if (mode !== this.mode) {
+      // One Badger doesn't offer, like dontAsk, leaves the last one showing.
+      const mode = PERMISSION_MODES.find((m) => m === msg.permissionMode)
+      if (mode && mode !== this.mode) {
         this.mode = mode
         this.emitStatus()
       }
@@ -463,6 +464,10 @@ export class LiveSession {
     if (msg.type === 'user' && wire.uuid && this.live.some((m) => m.uuid === wire.uuid)) return
     // Read back from disk, every message says when it was written; live, it's when it arrived. How long a call took goes by these.
     wire.timestamp ??= new Date().toISOString()
+    // What it replaces was never saved, and the disk copy that later stands in for this one doesn't say it replaces
+    // anything, so it goes from what a new viewer is sent. Ones watching already drop it themselves.
+    const superseded = Array.isArray(wire.supersedes) ? new Set(wire.supersedes) : undefined
+    if (superseded) this.live = this.live.filter((m) => !m.uuid || !superseded.has(m.uuid))
     this.record(wire)
     if (msg.type === 'result') {
       this.gitMarked = markGit(this.id, this.cwd)
