@@ -290,8 +290,14 @@ export function buildView(messages: WireMessage[], nested: boolean) {
       fallback = undefined
     }
   }
-  // A refused reply is withdrawn when another model answers instead.
-  const retracted = new Set(messages.flatMap((m) => (m.subtype === 'model_refusal_fallback' && Array.isArray(m.retracted_message_uuids) ? m.retracted_message_uuids : [])))
+  // A refused reply is withdrawn when another model answers instead, and so is one Claude Code dropped, like one
+  // whose tool call it couldn't parse: the message that replaces it says which. Only live; neither is saved.
+  const retracted = new Set(
+    messages.flatMap((m) => [
+      ...(m.subtype === 'model_refusal_fallback' && Array.isArray(m.retracted_message_uuids) ? m.retracted_message_uuids : []),
+      ...(Array.isArray(m.supersedes) ? m.supersedes : []),
+    ]),
+  )
   const updates = updatesAsThinking(messages)
   let items = messages
     .filter((m) => !retracted.has(m.uuid) && !(nested && isNoise(m, messages)))

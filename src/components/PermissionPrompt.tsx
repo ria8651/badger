@@ -62,6 +62,9 @@ export function PermissionPrompt(props: {
           }
         >
           <ToolInput name={p().toolName} input={p().input} />
+          <Show when={p().autoModeUnchecked}>
+            <p class="text-xs text-fg-3">Auto mode couldn’t check this call, so it’s asking you.</p>
+          </Show>
           <Show when={p().blockedPath}>
             {(path) => (
               <p class="text-xs text-danger">Outside allowed directories: {relPath(path(), props.cwd)}</p>

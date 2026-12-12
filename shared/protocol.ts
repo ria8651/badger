@@ -41,6 +41,8 @@ export interface PendingPermission {
   /** True when the SDK offered rules that would make this an "always allow". */
   canAlwaysAllow: boolean
   blockedPath?: string
+  /** In auto mode, which couldn't check this call, so it's asking instead. */
+  autoModeUnchecked?: boolean
   /** Set when a subagent asked: its description. */
   agent?: string
   /** AskUserQuestion answers picked so far but not sent. */

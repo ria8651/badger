@@ -60,6 +60,8 @@ export function sdkOptions(o: {
     // which is often ahead of what's pushed.
     settings: { worktree: { baseRef: 'head' } },
     canUseTool: o.canUseTool,
+    // Where auto mode can't check a call, as behind a gateway that drops the check, someone is asked rather than it refused.
+    askWhenAutoModeCannotCheck: true,
     mcpServers: o.mcpServers,
     // Newer models omit thinking text by default; ask for summaries so it can stream.
     thinking: { type: 'adaptive', display: 'summarized' },

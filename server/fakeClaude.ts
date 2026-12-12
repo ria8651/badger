@@ -47,7 +47,7 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
       closed = true
       void messages.return(undefined)
     },
-    setPermissionMode: async (m: typeof mode) => void (mode = m),
+    setPermissionMode: async (m: typeof mode) => ({ mode: (mode = m) }),
     setModel: async (m?: string) => void (model = m ?? 'fake'),
     stopTask: async () => {},
     backgroundTasks: async () => {},

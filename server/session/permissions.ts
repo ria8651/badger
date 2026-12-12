@@ -29,11 +29,12 @@ export class Permissions {
     },
   ) {}
 
-  canUseTool: CanUseTool = (toolName, input, { signal, suggestions: offered, blockedPath, toolUseID, agentID }) =>
+  canUseTool: CanUseTool = (toolName, input, { signal, suggestions: offered, blockedPath, toolUseID, agentID, suppressAlwaysAllowRule, autoModeUnchecked }) =>
     new Promise<PermissionResult>((resolve) => {
       this.hooks.asked(toolUseID)
       // A script can do what any of Badger's tools can, so allowing scripts for good would allow all of them, unasked.
-      const suggestions = toolName.endsWith(`__${SCRIPT_TOOL}`) ? undefined : offered
+      // Claude Code also says when a rule would allow more than this call, and auto mode's unchecked calls are allowed one at a time.
+      const suggestions = toolName.endsWith(`__${SCRIPT_TOOL}`) || suppressAlwaysAllowRule || autoModeUnchecked ? undefined : offered
       const requestId = randomUUID()
       const done = (result: PermissionResult) => {
         if (!this.pending.delete(requestId)) return
@@ -46,6 +47,7 @@ export class Permissions {
         toolUseId: toolUseID,
         input,
         blockedPath,
+        ...(autoModeUnchecked ? { autoModeUnchecked: true } : {}),
         suggestions,
         canAlwaysAllow: !!suggestions?.length,
         ...(agentID ? { agent: this.hooks.agent(agentID) ?? 'A subagent' } : {}),

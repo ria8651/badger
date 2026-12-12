@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { query, type McpServerConfig, type Query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import { PERMISSION_MODES } from '../shared/protocol.ts'
 import type { BackgroundTask, ChatCommand, ChatCommandReply, ChatStatus, ImageAttachment, NestedChat, PermissionMode, QueuedMessage, ServerEvent, WireMessage } from '../shared/protocol.ts'
 import { wrapPaste } from '../shared/pastes.ts'
 import { BashStreams } from './bashStream.ts'
@@ -238,10 +239,12 @@ export class LiveSession {
         return void (await this.agent.stopTask(c.taskId))
       case 'background_task':
         return void (await this.agent.backgroundTasks(c.toolUseId))
-      case 'set_mode':
-        await this.agent.setPermissionMode(c.mode)
-        this.mode = c.mode
+      case 'set_mode': {
+        // The mode that took effect can differ from the one asked for. One Badger doesn't offer leaves the one asked for showing.
+        const mode = (await this.agent.setPermissionMode(c.mode))?.mode
+        this.mode = PERMISSION_MODES.find((m) => m === mode) ?? c.mode
         return this.emitStatus()
+      }
       case 'set_model':
         await this.agent.setModel(c.model === 'default' ? undefined : c.model)
         this.model = c.model
