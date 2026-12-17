@@ -3,6 +3,7 @@ import { Brain, ChevronDown, ChevronUp, Wrench, X } from '../icons'
 import { clearHighlight, drawnRows, findMatches, findScope, highlight, rangesIn, scrollToRange, setFindScope, type FindMatch } from '../transcript/find.ts'
 import type { Index, Item } from '../transcript/model.ts'
 import { reveal, revealed, showAllIn } from './ToolCard.tsx'
+import { undrawnHolding } from '../transcript/segments.tsx'
 
 /**
  * Finding text in a chat, as a bar over the top of its transcript: Enter goes to the next match, Shift+Enter the one
@@ -81,7 +82,9 @@ export function FindBar(props: {
       const rows = drawnRows(props.content)
       const below = new Map<string, boolean>()
       const first = matches().findIndex((m) => {
-        if (!below.has(m.id)) below.set(m.id, (rows.get(m.id)?.getBoundingClientRect().bottom ?? -Infinity) >= top)
+        // One in a part of a long chat not drawn yet is where that part is.
+        const at = rows.get(m.id) ?? undrawnHolding(props.content, m.id)
+        if (!below.has(m.id)) below.set(m.id, (at?.getBoundingClientRect().bottom ?? -Infinity) >= top)
         return below.get(m.id)
       })
       setAt(first >= 0 ? first : Math.max(0, matches().length - 1))

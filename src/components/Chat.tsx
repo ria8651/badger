@@ -44,6 +44,7 @@ import { Workspace, type ChatPanes } from './Workspace.tsx'
 import { Loading, Notice, PaneBar, Segmented, modalOpen, touch } from './ui.tsx'
 import { FindBar } from './FindBar.tsx'
 import { finder, setFinder } from '../transcript/find.ts'
+import { scrollToRow } from '../transcript/segments.tsx'
 
 export function Chat(props: {
   sessionId: string
@@ -247,12 +248,16 @@ export function Chat(props: {
           if (on.kind === 'file') return files?.open(on.path, on.from)
           if (on.kind === 'diff') return w && openView(w, diffView(props.sessionId))
           const anchor = on.kind === 'reply' ? on.reply : planAnchor(on.request)
-          const el = document.querySelector(`[data-comments-on="${CSS.escape(anchor)}"]`)
-          if (el) {
-            sticky.unpin()
-            el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-          }
-          else if (on.kind === 'plan' && w) openView(w, planView(props.sessionId))
+          // Drawn first if it's in a part of a long chat that isn't yet.
+          reveal(anchor)
+          requestAnimationFrame(() => {
+            revealed()
+            const el = document.querySelector(`[data-comments-on="${CSS.escape(anchor)}"]`)
+            if (el) {
+              sticky.unpin()
+              scrollToRow(el, 'center')
+            } else if (on.kind === 'plan' && w) openView(w, planView(props.sessionId))
+          })
         },
       })
 
@@ -261,7 +266,8 @@ export function Chat(props: {
     reveal(toolUseId)
     sticky.unpin()
     requestAnimationFrame(() => {
-      content.querySelector(`[data-id="${CSS.escape(toolUseId)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      const el = content.querySelector(`[data-id="${CSS.escape(toolUseId)}"]`)
+      if (el) scrollToRow(el, 'start')
       revealed()
     })
   }

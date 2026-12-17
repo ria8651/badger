@@ -12,6 +12,7 @@ import { Markdown } from './Markdown.tsx'
 import { ReplyBody } from './ReplyComments.tsx'
 import { Disclosure, Pre, ToolCard, ToolInput, toolLabel, toolSummary } from './ToolCard.tsx'
 import { parsePartialJson } from '../partialJson.ts'
+import { Segments } from '../transcript/segments.tsx'
 import { LiveDot, compact, plural } from './ui.tsx'
 
 type TranscriptProps = {
@@ -291,9 +292,18 @@ export function Messages(props: TranscriptProps & { nested?: boolean; folded?: b
     }
   }
 
-  return (
-    <div>
-      <For each={rows()}>{render}</For>
+  /** Whether a row is, or holds, the row with this id, for drawing the part of a long chat it's in when it's revealed. */
+  const itemHolds = (i: Item, id: string) =>
+    i.kind === 'user'
+      ? view().promptIds.get(i) === id
+      : i.kind === 'tool'
+        ? i.id === id || within(index(), id, i.id)
+        : (i.kind === 'text' || i.kind === 'thinking') && i.id === id
+  const holds = (r: Row, id: string) => (r.kind === 'work' ? (folded().groups.get(r) ?? []).some((i) => itemHolds(i, id)) : itemHolds(r, id))
+
+  // What follows the rows: streaming, the working line.
+  const trailing = () => (
+    <>
       <Show
         when={full()}
         fallback={
@@ -309,6 +319,23 @@ export function Messages(props: TranscriptProps & { nested?: boolean; folded?: b
       </Show>
       <Show when={props.compacting} fallback={<Show when={full() && props.working && !partial()}><WorkingLine /></Show>}>
         {(since) => <CompactingLine since={since()} tokens={lastContext(props.messages)} />}
+      </Show>
+    </>
+  )
+
+  // A subagent's is never compacted; the chat's is drawn a compaction at a time.
+  return (
+    <div>
+      <Show
+        when={!props.nested}
+        fallback={
+          <>
+            <For each={rows()}>{render}</For>
+            {trailing()}
+          </>
+        }
+      >
+        <Segments rows={rows} render={render} holds={holds} trailing={trailing} />
       </Show>
     </div>
   )

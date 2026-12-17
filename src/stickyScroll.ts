@@ -12,6 +12,18 @@ const onControl = (e: Event) => e.target instanceof Element && !!e.target.closes
 const RELEASES = ['pointerup', 'pointercancel', 'pointermove', 'touchend', 'touchcancel']
 
 /**
+ * Sent to a `[data-scroll-anchor]` to have it drawn, if it's drawn only near the screen (src/transcript/segments.tsx).
+ * Where it was scrolled to is kept by the anchor it's in, as guessed heights above it would put a pixel elsewhere.
+ */
+export const DRAW_EVENT = 'badger:draw'
+/** A scroller's anchors: not a child chat's, shown in it with anchors of its own. */
+export function scrollAnchors(scroller: Element): HTMLElement[] {
+  return [...scroller.querySelectorAll<HTMLElement>('[data-scroll-anchor]')].filter((el) => !el.parentElement?.closest('[data-scroll-anchor]'))
+}
+/** Where it's scrolled to: the top's distance into the first anchor showing, or, with none, from the top. */
+type Spot = number | { anchor: string; offset: number }
+
+/**
  * Keeps a scrolling element at the bottom as what's in it grows, until it's scrolled up; reaching the bottom
  * again sticks it back. For a transcript streaming in. Give the element `ref`, `onScroll` and `onWheel`, and
  * call `follow` once what grows is on the page; to scroll it up from code, `unpin` first, as while it's stuck a move
@@ -32,6 +44,14 @@ export function createStickyScroll(key?: string, when: () => boolean = () => tru
   const toBottom = () => {
     scroller.scrollTop = scroller.scrollHeight
     lastTop = scroller.scrollTop
+  }
+  const spot = (): Spot => {
+    const top = scroller.getBoundingClientRect().top
+    for (const el of scrollAnchors(scroller)) {
+      const box = el.getBoundingClientRect()
+      if (box.bottom > top) return { anchor: el.dataset.scrollAnchor!, offset: top - box.top }
+    }
+    return scroller.scrollTop
   }
   const touched = () => (touchedAt = performance.now())
   /** Holds on till the button or finger's let go. WebKit can miss the pointerup after a scrollbar drag, so a move with
@@ -99,7 +119,7 @@ export function createStickyScroll(key?: string, when: () => boolean = () => tru
         if (fromBottom() > 1) pinned = false
       } else if (fromBottom() < 24) pinned = true
       lastTop = top
-      if (key) remember(key, pinned ? undefined : top)
+      if (key) remember(key, pinned ? undefined : spot())
     },
     // Unstick on the gesture itself, before streamed content can push the bottom away. Only a wheel up counts: one
     // down doesn't make a move up the reader's.
@@ -123,11 +143,17 @@ export function createStickyScroll(key?: string, when: () => boolean = () => tru
     unpin: () => (pinned = false),
     /** Goes back to where it was scrolled up to last time, if it was, once `content` is on the page. */
     restore: (content: Element) => {
-      const top = key ? recall<number>(key) : undefined
-      if (top === undefined) return
+      const at = key ? recall<Spot>(key) : undefined
+      if (at === undefined) return
       pinned = false
       settle(scroller, content, () => {
-        scroller.scrollTop = top
+        if (typeof at === 'number') scroller.scrollTop = at
+        else {
+          const el = scrollAnchors(scroller).find((a) => a.dataset.scrollAnchor === at.anchor)
+          if (!el) return
+          el.dispatchEvent(new Event(DRAW_EVENT))
+          scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + at.offset
+        }
         lastTop = scroller.scrollTop
       })
     },
