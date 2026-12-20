@@ -30,9 +30,11 @@ fn main() {
             window::place_traffic_lights,
             updater::update_ready,
             updater::restart_for_update,
-            connection::loading_state,
+            connection::connections,
             connection::has_token,
-            connection::connect,
+            connection::save_hub,
+            connection::open_connection,
+            connection::remove_hub,
             connection::reopen,
         ])
         .setup(|app| {

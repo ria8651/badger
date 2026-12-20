@@ -23,14 +23,19 @@ const START_TIMEOUT: Duration = Duration::from_secs(60);
 #[derive(Default)]
 pub struct Server(Mutex<Option<Child>>);
 
+/// The port the app runs its own Badger on.
+pub fn port(config: &Config) -> u16 {
+    config.port.unwrap_or(DEFAULT_PORT)
+}
+
 /// The app's own Badger's address, once it's started. `status` says what's happening meanwhile.
 pub fn local(app: &AppHandle, config: &Config, status: impl Fn(&str)) -> Result<Url, String> {
-    let port = config.port.unwrap_or(DEFAULT_PORT);
+    let port = port(config);
     // Something else on its port, even another Badger, is left alone rather than opened: that's a hub to connect to.
     if TcpListener::bind(("127.0.0.1", port)).is_err() {
         return Err(format!(
             "Something's already using port {port}, so the app can't run its Badger there.\n\n\
-             If it's a Badger you started, open it with Connection → Connect to a Hub… at localhost:{port}, or stop it \
+             If it's a Badger you started, add it in Connection → Manage Connections… at localhost:{port}, or stop it \
              and Try Again."
         ));
     }
@@ -86,7 +91,7 @@ pub fn stop(app: &AppHandle) {
 
 /// How many chats are working on the app's Badger, as its machines say; 0 if it doesn't answer.
 pub fn running_chats(config: &Config) -> u64 {
-    let port = config.port.unwrap_or(DEFAULT_PORT);
+    let port = port(config);
     let Ok(mut s) = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(500)) else {
         return 0;
     };

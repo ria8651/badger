@@ -158,7 +158,7 @@ pub fn restart_to_update(app: &AppHandle) {
 /// Whether restarting would stop chats: ones working on the app's Badger, or any this Mac runs for a hub.
 fn busy(app: &AppHandle) -> bool {
     let config = Config::read(app);
-    (config.open_hub().is_some() && config.runner) || server::running_chats(&config) > 0
+    config.open_hub().is_some_and(|(hub, _)| hub.runner) || server::running_chats(&config) > 0
 }
 
 // ── Commands for the page (window.badgerApp, from inject.js) ──

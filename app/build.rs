@@ -6,9 +6,11 @@ const COMMANDS: &[&str] = &[
     "place_traffic_lights",
     "update_ready",
     "restart_for_update",
-    "loading_state",
+    "connections",
     "has_token",
-    "connect",
+    "save_hub",
+    "open_connection",
+    "remove_hub",
     "reopen",
 ];
 

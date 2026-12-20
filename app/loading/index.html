@@ -20,7 +20,7 @@
       }
       main {
         width: 100%;
-        max-width: 440px;
+        max-width: 480px;
         padding: 24px;
         box-sizing: border-box;
         text-align: center;
@@ -35,7 +35,8 @@
       }
       body[data-view='status'] #status,
       body[data-view='error'] #error,
-      body[data-view='connect'] #connect {
+      body[data-view='connections'] #connections,
+      body[data-view='form'] #hub-form {
         display: block;
       }
       #error pre {
@@ -47,17 +48,95 @@
         max-height: 40vh;
         overflow: auto;
       }
-      form {
-        text-align: left;
-        display: grid;
-        gap: 12px;
-      }
       h1 {
         font-size: 15px;
         font-weight: 600;
         color: #ecebe6;
-        margin: 0 0 4px;
+        margin: 0 0 16px;
         text-align: center;
+      }
+      #list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        text-align: left;
+        border: 1px solid #3b3a35;
+        border-radius: 8px;
+        overflow: hidden;
+        max-height: 55vh;
+        overflow-y: auto;
+      }
+      #list li {
+        display: flex;
+        align-items: center;
+        border-top: 1px solid #2f2e2a;
+      }
+      #list li:first-child {
+        border-top: none;
+      }
+      #list .open-it {
+        flex: 1;
+        min-width: 0;
+        display: grid;
+        grid-template-columns: 16px 1fr auto;
+        align-items: center;
+        column-gap: 10px;
+        text-align: left;
+        padding: 10px 12px;
+        border: none;
+        border-radius: 0;
+        background: none;
+      }
+      /* The whole row lights up, Edit and all, not just the part that opens it. */
+      #list li:hover,
+      #list li:has(.open-it:focus-visible) {
+        background: #24231f;
+      }
+      #list .open-it:focus-visible {
+        outline: none;
+      }
+      .tick {
+        color: #ecebe6;
+        visibility: hidden;
+      }
+      li.current .tick {
+        visibility: visible;
+      }
+      .name {
+        color: #ecebe6;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .detail {
+        grid-column: 2;
+        color: #8a877f;
+        font-size: 12px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .key {
+        grid-row: 1 / span 2;
+        grid-column: 3;
+        color: #6b6962;
+        font-size: 12px;
+      }
+      #list .edit {
+        margin-right: 10px;
+        padding: 4px 10px;
+        font-size: 12px;
+      }
+      .empty {
+        color: #8a877f;
+        line-height: 1.4;
+        margin: 12px 4px 0;
+        text-align: left;
+      }
+      form {
+        text-align: left;
+        display: grid;
+        gap: 12px;
       }
       label {
         display: grid;
@@ -86,8 +165,8 @@
       input:focus {
         border-color: #7b7a74;
       }
-      #token-field[hidden] {
-        display: none;
+      [hidden] {
+        display: none !important;
       }
       .problem {
         color: #e5806b;
@@ -100,8 +179,13 @@
         gap: 8px;
         margin-top: 8px;
       }
+      #connections .buttons,
       form .buttons {
         justify-content: flex-end;
+        margin-top: 16px;
+      }
+      .buttons .start {
+        margin-right: auto;
       }
       button {
         font: inherit;
@@ -115,6 +199,14 @@
         background: #ecebe6;
         color: #1b1a18;
         border-color: #ecebe6;
+      }
+      button.danger {
+        color: #e5806b;
+      }
+      button.danger.sure {
+        background: #e5806b;
+        border-color: #e5806b;
+        color: #1b1a18;
       }
       button:disabled {
         opacity: 0.5;
@@ -132,17 +224,35 @@
         <img src="icon.svg" alt="" />
         <pre id="error-text"></pre>
         <div class="buttons">
-          <button type="button" id="settings">Connection…</button>
+          <button type="button" id="manage">Connections…</button>
           <button type="button" class="primary" id="retry">Try Again</button>
         </div>
       </section>
 
-      <section id="connect">
+      <section id="connections">
+        <h1>Connections</h1>
+        <ul id="list"></ul>
+        <p class="empty" id="empty">
+          Add a hub to open a Badger running somewhere else, like on a NAS, and switch between them from the Connection
+          menu.
+        </p>
+        <p class="problem" id="list-problem"></p>
+        <div class="buttons">
+          <button type="button" class="start" id="add">Add a Hub…</button>
+          <button type="button" class="primary" id="done">Done</button>
+        </div>
+      </section>
+
+      <section id="hub-form">
         <form id="form">
-          <h1>Connect to a Hub</h1>
+          <h1 id="form-title">Add a Hub</h1>
           <label>
             Address
             <input type="text" id="hub" placeholder="badger.example.com, or localhost:3001" required autocomplete="off" spellcheck="false" />
+          </label>
+          <label>
+            Name
+            <input type="text" id="name" placeholder="Optional" autocomplete="off" spellcheck="false" />
           </label>
           <label class="check">
             <input type="checkbox" id="runner" />
@@ -156,6 +266,7 @@
           </label>
           <p class="problem" id="problem"></p>
           <div class="buttons">
+            <button type="button" class="start danger" id="remove" hidden>Remove</button>
             <button type="button" id="cancel">Cancel</button>
             <button type="submit" class="primary" id="submit">Connect</button>
           </div>
@@ -166,18 +277,103 @@
       const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args)
       const $ = (id) => document.getElementById(id)
       let status = { text: '', error: null }
+      // What connections() last said: the hubs saved, which is open, and this Mac's port.
+      let state = { hubs: [], open: null, port: 3001 }
       let hasToken = false
 
-      // The app calls this as it finds or starts Badger; it's also asked for on load (loading_state).
+      // The hash says what's shown: '' for progress or the error, #connections for the list, #add or #edit/<id> for a
+      // hub's form.
+      const route = () => {
+        const [view, id] = location.hash.slice(1).split('/')
+        if (view === 'connections') return { view }
+        if (view === 'add') return { view: 'form' }
+        if (view === 'edit') {
+          // One that's gone, say removed meanwhile, is back to the list rather than a form to add it again.
+          const hub = state.hubs.find((h) => h.id === id)
+          return hub ? { view: 'form', hub } : { view: 'connections' }
+        }
+        return { view: status.error ? 'error' : 'status' }
+      }
+
+      // The app calls this as it finds or starts Badger; it's also asked for on load (connections).
       window.__badgerStatus = (next) => {
         status = next
-        if (document.body.dataset.view !== 'connect') render()
+        if (route().view === 'status' || route().view === 'error') render()
       }
+
       function render() {
-        const connect = location.hash.startsWith('#connect')
-        document.body.dataset.view = connect ? 'connect' : status.error ? 'error' : 'status'
+        const at = route()
+        document.body.dataset.view = at.view
         $('status-text').textContent = status.text || 'Starting Badger…'
         $('error-text').textContent = status.error ?? ''
+        if (at.view === 'connections') renderList()
+        if (at.view === 'form') fillForm(at.hub)
+      }
+
+      function renderList() {
+        const rows = [
+          { id: null, label: 'This Mac', detail: `Badger on port ${state.port}` },
+          // A hub's address, in full when its host is already its name.
+          ...state.hubs.map((h) => ({ ...h, detail: [h.name ? host(h.url) : h.url.replace(/\/$/, ''), h.runner && 'Runs chats here'].filter(Boolean).join(' · ') })),
+        ]
+        $('list').replaceChildren(
+          ...rows.map((row, i) => {
+            const li = document.createElement('li')
+            li.classList.toggle('current', row.id === state.open)
+            const open = document.createElement('button')
+            open.type = 'button'
+            open.className = 'open-it'
+            open.title = row.id === state.open ? 'Open now' : `Open ${row.label}`
+            open.append(span('tick', '✓'), span('name', row.label), span('key', i < 9 ? `⌘${i + 1}` : ''), span('detail', row.detail))
+            open.addEventListener('click', () => openConnection(row.id))
+            li.append(open)
+            // This Mac's has no Edit, but keeps its place so the shortcuts line up.
+            const edit = document.createElement('button')
+            edit.type = 'button'
+            edit.className = 'edit'
+            edit.textContent = 'Edit'
+            edit.style.visibility = row.id ? '' : 'hidden'
+            edit.tabIndex = row.id ? 0 : -1
+            edit.addEventListener('click', () => (location.hash = `edit/${row.id}`))
+            li.append(edit)
+            return li
+          }),
+        )
+        $('empty').hidden = state.hubs.length > 0
+      }
+      const span = (className, text) => Object.assign(document.createElement('span'), { className, textContent: text })
+      const host = (url) => {
+        try {
+          return new URL(url).host
+        } catch {
+          return url
+        }
+      }
+
+      async function openConnection(id) {
+        $('list-problem').textContent = ''
+        try {
+          await invoke('open_connection', { id })
+        } catch (err) {
+          $('list-problem').textContent = String(err)
+        }
+      }
+
+      // The form, for a new hub or the one being changed.
+      function fillForm(hub) {
+        $('form-title').textContent = hub ? `Edit ${hub.label}` : 'Add a Hub'
+        $('hub').value = hub?.url ?? ''
+        $('name').value = hub?.name ?? ''
+        $('runner').checked = !!hub?.runner
+        $('token').value = ''
+        $('problem').textContent = ''
+        $('submit').textContent = hub ? 'Save' : 'Connect'
+        $('submit').disabled = false
+        $('remove').hidden = !hub
+        resetRemove()
+        hasToken = !!hub?.hasToken
+        showToken()
+        $('hub').focus()
       }
 
       // The token box shows while running chats here is ticked, empty when the Keychain has one already.
@@ -196,37 +392,87 @@
 
       $('form').addEventListener('submit', async (e) => {
         e.preventDefault()
+        const hub = route().hub
         $('problem').textContent = ''
         $('submit').disabled = true
         try {
-          await invoke('connect', { hub: $('hub').value, runner: $('runner').checked, token: $('token').value })
+          const id = await invoke('save_hub', {
+            id: hub?.id ?? null,
+            name: $('name').value,
+            hub: $('hub').value,
+            runner: $('runner').checked,
+            token: $('token').value,
+          })
+          // A new hub opens; a changed one that's open opens again by itself, and otherwise it's back to the list.
+          if (!hub) await invoke('open_connection', { id })
+          else if (hub.id !== state.open) await showList()
         } catch (err) {
           $('problem').textContent = String(err)
           $('submit').disabled = false
         }
       })
+
+      // Removing asks once more, on the button itself.
+      function resetRemove() {
+        $('remove').classList.remove('sure')
+        $('remove').textContent = 'Remove'
+      }
+      $('remove').addEventListener('click', async () => {
+        const hub = route().hub
+        if (!hub) return
+        if (!$('remove').classList.contains('sure')) {
+          $('remove').classList.add('sure')
+          $('remove').textContent = `Remove ${hub.label}?`
+          return
+        }
+        try {
+          await invoke('remove_hub', { id: hub.id })
+          if (hub.id !== state.open) await showList()
+        } catch (err) {
+          $('problem').textContent = String(err)
+          resetRemove()
+        }
+      })
+      // WebKit doesn't focus a clicked button, so it's typing in the form, not leaving the button, that calls it off.
+      $('remove').addEventListener('blur', resetRemove)
+      $('form').addEventListener('input', resetRemove)
+
+      async function load() {
+        const s = await invoke('connections')
+        state = s
+        status = s.status
+      }
+      async function showList() {
+        await load()
+        if (location.hash === '#connections') render()
+        else location.hash = 'connections'
+      }
+
       const reopen = () => invoke('reopen')
-      $('cancel').addEventListener('click', reopen)
+      $('done').addEventListener('click', reopen)
       $('retry').addEventListener('click', reopen)
-      $('settings').addEventListener('click', () => (location.hash = 'connect'))
-      addEventListener('hashchange', render)
+      $('cancel').addEventListener('click', showList)
+      $('manage').addEventListener('click', showList)
+      $('add').addEventListener('click', () => (location.hash = 'add'))
+      addEventListener('hashchange', async () => {
+        await load()
+        render()
+      })
+      addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return
+        const view = route().view
+        if (view === 'form') showList()
+        else if (view === 'connections') reopen()
+      })
       // No title bar here either: anywhere that isn't a control moves the window, as in src/app.ts.
       addEventListener('mousedown', (e) => {
-        if (e.button !== 0 || e.target.closest('button, input, label, pre')) return
+        if (e.button !== 0 || e.target.closest('button, input, label, pre, li')) return
         e.preventDefault()
         if (e.detail === 2) window.badgerApp?.toggleZoom()
         else window.badgerApp?.startDrag()
       })
 
-      invoke('loading_state').then((s) => {
-        status = s.status
-        hasToken = s.hasToken
-        $('hub').value = s.hub ?? ''
-        $('runner').checked = s.runner || location.hash === '#connect-runner'
-        showToken()
-        render()
-        if (location.hash.startsWith('#connect')) ($('runner').checked && s.hub ? $('token') : $('hub')).focus()
-      })
+      load().then(render)
     </script>
   </body>
 </html>

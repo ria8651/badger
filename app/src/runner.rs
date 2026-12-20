@@ -1,6 +1,6 @@
 //! This Mac as one of the hub's runners (server/remote.ts), so chats in its folders run here, next to their files,
-//! while the board stays on the hub. Kept running while the app's on the hub with "Run Chats on This Mac" ticked;
-//! remote.ts reconnects by itself when the hub drops, and is started again if it exits.
+//! while the board stays on the hub. Kept running while the app's on a hub with "Run chats on this Mac too" ticked in
+//! its settings; remote.ts reconnects by itself when the hub drops, and is started again if it exits.
 
 use std::{
     process::Child,

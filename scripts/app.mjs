@@ -67,7 +67,11 @@ switch (command) {
     try {
       config = JSON.parse(readFileSync(file, 'utf8'))
     } catch {}
-    writeFileSync(file, JSON.stringify({ ...config, connection: 'hub', hub: option('--hub', 'http://localhost:5102'), runner: false }, null, 2) + '\n')
+    // The hub, as one called Dev, kept beside any others added from its Connection menu (bar one at its address).
+    const dev = { id: 'dev', name: 'Dev', url: option('--hub', 'http://localhost:5102'), runner: false }
+    const origin = (url) => URL.canParse(url) && new URL(url).origin
+    const hubs = [dev, ...(config.hubs ?? []).filter((hub) => hub.id !== dev.id && origin(hub.url) !== origin(dev.url))]
+    writeFileSync(file, JSON.stringify({ ...config, hubs, open: dev.id }, null, 2) + '\n')
     run('pnpm', ['exec', 'tauri', 'dev', '--no-watch', '--config', DEV_CONFIG], { BADGER_DRIVE_PORT: new URL(DRIVE).port })
     break
   }
