@@ -47,7 +47,7 @@ COPY --from=build /app/dist ./dist
 
 # Everything that persists lives in HOME, so it's the one thing to mount:
 # Claude Code's transcripts and login (~/.claude, ~/.claude.json), Badger's
-# database (~/data), the scratch dir (~/scratch), git/gh config, and the repos in ~/code.
+# database (~/data), the scratch dir (~/scratch), git/gh config, and your repos.
 # HOME is set here rather than looked up, so any `user:` works as long as it
 # can write the mount. The server creates its dirs, so an empty folder is fine.
 RUN mkdir /badger && chown node:node /badger
@@ -58,7 +58,6 @@ ENV NODE_ENV=production \
     SHELL=/bin/bash \
     DATA_DIR=/badger/data \
     SCRATCH_DIR=/badger/scratch \
-    WORKSPACE_DIR=/badger/code \
     BADGER_CHROMIUM=/usr/bin/chromium \
     NODE_PATH=/usr/local/lib/node_modules
 USER node

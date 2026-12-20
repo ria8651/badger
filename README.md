@@ -46,7 +46,7 @@ Badger is a web UI for [Claude Code](https://claude.com/claude-code) that runs o
 mkdir badger && docker compose up -d   # on :3001
 ```
 
-That pulls `ghcr.io/ria8651/badger` (amd64 and arm64). Open a terminal in Badger and log in once with `claude`, `gh auth login` and `git config --global …`. Everything persists in `./badger`: logins, transcripts, the database and your repos (in `~/code`).
+That pulls `ghcr.io/ria8651/badger` (amd64 and arm64). Open a terminal in Badger and log in once with `claude`, `gh auth login` and `git config --global …`. Everything persists in `./badger`, Badger's home: logins, transcripts, the database and your repos.
 
 ### Linux
 
@@ -56,7 +56,7 @@ On x64 or arm64 with glibc (Debian, Ubuntu, a Proxmox LXC…), as the user Badge
 curl -fsSL https://github.com/ria8651/badger/releases/latest/download/install.sh | sh
 ```
 
-That installs Badger in `~/.badger` and runs it as a systemd user service on `127.0.0.1:3001`, with your repos in `~/code`. It carries its own Node and `claude`, so it needs only git and libatomic1 from the system (minimal images, like Proxmox's Debian template, lack libatomic1: `apt install libatomic1`), and Chromium if you want Claude to check pages in a headless browser (it's found on the PATH). Options go after `sh -s --`: `--host 0.0.0.0` and `--port N`. Settings are in `~/.badger/badger.env`, and logs come from `journalctl --user -u badger`. Open a terminal in Badger and log in once with `claude`.
+That installs Badger in `~/.badger` and runs it as a systemd user service on `127.0.0.1:3001`, offering your home folder for new chats (`WORKSPACE_DIR` in its settings to change it). It carries its own Node and `claude`, so it needs only git and libatomic1 from the system (minimal images, like Proxmox's Debian template, lack libatomic1: `apt install libatomic1`), and Chromium if you want Claude to check pages in a headless browser (it's found on the PATH). Options go after `sh -s --`: `--host 0.0.0.0` and `--port N`. Settings are in `~/.badger/badger.env`, and logs come from `journalctl --user -u badger`. Open a terminal in Badger and log in once with `claude`.
 
 User services stop at logout unless the user lingers. The installer turns that on where it's allowed, and otherwise says to run `sudo loginctl enable-linger $USER`. They also need a login session: from `pct enter` or `su` there's none, so log in over SSH, or with `machinectl shell user@`. Run as root, it installs for root, and Claude Code won't offer bypass permissions mode there unless `IS_SANDBOX=1` is in `badger.env`.
 
@@ -65,7 +65,7 @@ Badger updates itself. It downloads new releases in the background, and the side
 ### From source
 
 ```bash
-cp .env.example .env   # set WORKSPACE_DIR
+cp .env.example .env   # e.g. WORKSPACE_DIR, if not your home
 pnpm install
 pnpm dev               # server on :3001, Vite on :5173
 ```
@@ -83,7 +83,7 @@ To build it yourself: `pnpm app:build` (needs Rust), which signs it with the cer
 Chats and terminals can run on other machines too, next to their files, while the board, chat list and terminals stay in the one Badger (the **hub**). In Settings (the gear in the sidebar) → Runners, click **Add runner** and run the command it shows from a Badger checkout on the other machine:
 
 ```bash
-pnpm remote --hub https://badger.example.com --token badger_… [--workspace ~/code]
+pnpm remote --hub https://badger.example.com --token badger_… [--workspace ~/projects]
 ```
 
 With the Linux install, it's `badger remote` with the same options.

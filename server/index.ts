@@ -51,7 +51,8 @@ const RUNNER_PING_MS = 30 * 1000
 
 const PORT = Number(process.env.PORT ?? 3001)
 const HOST = process.env.HOST ?? '127.0.0.1'
-const WORKSPACE_DIR = resolve(process.env.WORKSPACE_DIR ?? process.cwd())
+// The folder offered for new chats: your home unless told otherwise, as for a runner (server/remote.ts).
+const WORKSPACE_DIR = resolve(process.env.WORKSPACE_DIR || homedir())
 const DIST = join(REPO, 'dist')
 const sourceMaps = new SourceMaps(DIST)
 const DATA_DIR = resolve(REPO, process.env.DATA_DIR ?? 'data')

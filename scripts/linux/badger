@@ -38,5 +38,4 @@ if [ "${1:-}" = remote ]; then
   exec "$bin/node" --import tsx server/remote.ts "$@"
 fi
 export DATA_DIR="${DATA_DIR:-$HOME/.badger/data}"
-export WORKSPACE_DIR="${WORKSPACE_DIR:-$HOME/code}"
 exec "$bin/node" --import tsx server/index.ts "$@"
