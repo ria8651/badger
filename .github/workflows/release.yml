@@ -136,6 +136,51 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The Linux build, per arch on a runner of that arch, as the dependencies installed are the ones for the machine
+  # building it (scripts/build-linux.mjs).
+  linux:
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: npm pkg set version="$VERSION"
+
+      - run: node scripts/build-linux.mjs
+
+      # Started as the service would be, but from outside an install (there's no current pointing at it), so it doesn't
+      # look for updates: it only has to answer.
+      - name: Check it starts
+        run: |
+          mkdir -p "$RUNNER_TEMP/try"
+          tar -xzf build/badger-linux-*.tar.gz -C "$RUNNER_TEMP/try"
+          HOME="$RUNNER_TEMP/try" PORT=3999 "$RUNNER_TEMP/try/badger/bin/badger" > "$RUNNER_TEMP/try/log" 2>&1 &
+          for i in $(seq 30); do curl -fsS http://127.0.0.1:3999/api/config && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/try/log"
+          exit 1
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-${{ runner.arch }}
+          path: build/badger-linux-*
+          if-no-files-found: error
+          retention-days: 7
+
   # A tag pushed by this workflow's token wouldn't start image.yml, so it's called here instead, alongside the app.
   # If the app fails, the image's version tag is left without a release, but no git tag is made either, so the next
   # run picks the same version and replaces it.
@@ -147,15 +192,39 @@ jobs:
     secrets: inherit
 
   publish:
-    needs: [version, macos, image]
+    needs: [version, macos, linux, image]
     runs-on: ubuntu-24.04
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/linux
+
       - uses: actions/download-artifact@v8
         with:
           name: macos
           path: out
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: linux-*
+          path: out
+          merge-multiple: true
+
+      # What Linux installs check (server/update.ts), at releases/latest/download/latest-linux.json, and the installer.
+      - name: Describe the Linux builds
+        run: |
+          files='{}'
+          for arch in x64 arm64; do
+            files=$(jq --arg arch "$arch" \
+              --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/badger-linux-$arch.tar.gz" \
+              --arg sha256 "$(cut -d' ' -f1 "out/badger-linux-$arch.tar.gz.sha256")" \
+              '.[$arch] = {url: $url, sha256: $sha256}' <<< "$files")
+          done
+          jq -n --arg version "$VERSION" --argjson files "$files" '{version: $version, files: $files}' > out/latest-linux.json
+          cat out/latest-linux.json
+          cp scripts/linux/install.sh out/install.sh
 
       # What installed apps check (tauri.conf.json): this release's version, its update and that update's signature.
       # The latest release's is at releases/latest/download/latest.json.
@@ -174,6 +243,8 @@ jobs:
         run: |
           cat > notes.md <<'EOF'
           **macOS (Apple Silicon):** download the `.dmg` and drag Badger to Applications. It's self-signed, not notarised by Apple, so macOS won't open it the first time: open it once, then **System Settings → Privacy & Security → Open Anyway**. Once installed it updates itself, keeping what you've allowed it.
+
+          **Linux** (x64 and arm64, glibc), as the user to run it as: `curl -fsSL https://github.com/${{ github.repository }}/releases/latest/download/install.sh | sh`. It runs Badger as a systemd user service, from `~/.badger`, and it updates itself from then on.
 
           **Docker:** `ghcr.io/${{ github.repository_owner }}/badger:${{ env.VERSION }}`
           EOF

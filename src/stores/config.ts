@@ -20,6 +20,13 @@ const fetchConfig = () => {
     .catch(() => {})
     .finally(() => (asking = false))
 }
+/** After a reconnect: a hub that's come back as another version, having updated, has another page too, so load it. */
+const checkVersion = () => {
+  api
+    .config()
+    .then((c) => c.version !== config()?.version && location.reload())
+    .catch(() => {})
+}
 // Every connect tries until it's in, so a server that was down when the page opened is picked up once it's back.
-socket.onConnection((connected) => connected && fetchConfig())
+socket.onConnection((connected) => connected && (config() ? checkVersion() : fetchConfig()))
 if (socket.connected) fetchConfig()

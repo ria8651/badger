@@ -7,22 +7,18 @@
 //
 // Anything else goes to `tauri build`.
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { chmodSync, cpSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { officialNode, run, stageServer } from './stage.mjs'
 
 const STAGE = 'app/resources'
-const SERVER = join(STAGE, 'badger')
 const BUNDLE = 'app/target/release/bundle'
 const APP = join(BUNDLE, 'macos/Badger.app')
 const IDENTITY = process.env.BADGER_SIGN_IDENTITY || 'Badger'
-const NODE_CACHE = 'app/target/node'
-const NODE_VERSION = `v${readFileSync('.node-version', 'utf8').trim()}`
 
 const args = process.argv.slice(2)
 const flag = (name) => args.includes(name)
-const run = (cmd, argv, cwd = '.') => execFileSync(cmd, argv, { cwd, stdio: 'inherit' })
 const succeeds = (cmd, argv) => {
   try {
     execFileSync(cmd, argv, { stdio: 'ignore' })
@@ -32,42 +28,11 @@ const succeeds = (cmd, argv) => {
   }
 }
 
-/** nodejs.org's Node of NODE_VERSION, for this Mac's arch: downloaded once, checked against its checksums. */
-async function officialNode() {
-  const name = `node-${NODE_VERSION}-darwin-${process.arch}`
-  const bin = join(NODE_CACHE, name, 'bin/node')
-  if (existsSync(bin)) return bin
-  const base = `https://nodejs.org/dist/${NODE_VERSION}`
-  console.log(`==> downloading ${name} from nodejs.org`)
-  const sums = await (await fetch(`${base}/SHASUMS256.txt`)).text()
-  const expected = sums.split('\n').find((line) => line.endsWith(`  ${name}.tar.gz`))?.split(' ')[0]
-  const res = await fetch(`${base}/${name}.tar.gz`)
-  if (!res.ok || !expected) throw new Error(`No ${name}.tar.gz at ${base}`)
-  const archive = Buffer.from(await res.arrayBuffer())
-  if (createHash('sha256').update(archive).digest('hex') !== expected) throw new Error(`${name}.tar.gz doesn't match its checksum`)
-  mkdirSync(NODE_CACHE, { recursive: true })
-  const file = join(NODE_CACHE, `${name}.tar.gz`)
-  writeFileSync(file, archive)
-  run('tar', ['-xzf', file, '-C', NODE_CACHE])
-  rmSync(file)
-  return bin
-}
-
 run('pnpm', ['build'])
 
 rmSync(STAGE, { recursive: true, force: true })
-mkdirSync(SERVER, { recursive: true })
-for (const path of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'server', 'shared', 'dist']) {
-  // Not the fake Claude, which is for trying things out from a checkout (see server/fakeClaude.ts).
-  cpSync(path, join(SERVER, path), { recursive: true, filter: (src) => !/^server\/fake[A-Z]\w*\.ts$/.test(src) })
-}
-// Hoisted, so the copy has real folders rather than pnpm's symlinks.
-run('pnpm', ['install', '--prod', '--frozen-lockfile', '--config.node-linker=hoisted'], SERVER)
-rmSync(join(SERVER, 'node_modules/.bin'), { recursive: true, force: true })
-
-// The server runs on the Node .node-version pins, which CI runs too, so every build carries the same one, and on
-// nodejs.org's build of it: one file, where some installs, like Homebrew's, load libnode and more from elsewhere.
-copyFileSync(await officialNode(), join(STAGE, 'node'))
+stageServer(join(STAGE, 'badger'))
+copyFileSync(join(await officialNode(), 'bin/node'), join(STAGE, 'node'))
 chmodSync(join(STAGE, 'node'), 0o755)
 
 // Tauri copies the resources next to the binary too, and can't copy over a read-only file an earlier build left.

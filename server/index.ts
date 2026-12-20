@@ -30,6 +30,7 @@ import { Runner } from './runner.ts'
 import { PROTOCOL_HEADER, RUNNER_MAX_FRAME, RUNNER_PROTOCOL } from './runnerProtocol.ts'
 import { SourceMaps } from './sourceMaps.ts'
 import { Transcripts } from './transcripts.ts'
+import { Updater } from './update.ts'
 import { AccountLimits } from './usage.ts'
 import { prepareScratch } from './workspace.ts'
 
@@ -105,6 +106,7 @@ const account = new AccountLimits(
     viewers.toAll({ type: 'account_usage', usage })
   },
 )
+const updater = new Updater((version) => viewers.toAll({ type: 'update_ready', version }))
 const terminals = new HubTerminals(machines, placement, viewers)
 const chats = new Chats({ db, board, meta, transcripts, machines, placement, viewers, attention, analytics, scratchDir: SCRATCH_DIR, listChanged, cardsChanged })
 const link: RunnerLink = new RunnerLink({
@@ -142,9 +144,10 @@ const PREVIEW_HOSTS = { ownPort: PORT, localOnly: CHECK_HOST }
 
 const api = httpHandler(
   [
-    ...apiRoutes({ board, transcripts, machines, quickActions, chats, cardsChanged, listChanged, config: { defaultCwd: WORKSPACE_DIR, scratchCwd: SCRATCH_DIR, port: PORT } }),
+    ...apiRoutes({ board, transcripts, machines, quickActions, chats, cardsChanged, listChanged, config: { defaultCwd: WORKSPACE_DIR, scratchCwd: SCRATCH_DIR, port: PORT, version: updater.version } }),
     ...chats.routes(),
     ...terminals.routes(),
+    ...updater.routes(),
   ],
   {
     dist: DIST,
@@ -189,7 +192,7 @@ server.on('upgrade', (req, socket, head) => {
   }
   if (url.pathname !== '/ws') return refuse('404 Not Found')
   if (!sameOrigin(req, CHECK_HOST)) return refuse('403 Forbidden')
-  wss.handleUpgrade(req, socket, head, (ws) => serveBrowser(ws, { viewers, chats, terminals, machines, quickActions, attention, account, analytics, sourceMaps }))
+  wss.handleUpgrade(req, socket, head, (ws) => serveBrowser(ws, { viewers, chats, terminals, machines, quickActions, attention, account, analytics, sourceMaps, updater }))
 })
 
 // ── The hub's own machine: a runner in this process, over an in-memory link ──
@@ -207,6 +210,7 @@ server.listen(PORT, HOST, () => {
     data: { version: analytics.version, node: process.version, platform: process.platform, arch: process.arch, runnerProtocol: RUNNER_PROTOCOL },
   })
   console.log(`badger server on http://${HOST}:${PORT} (workspace ${WORKSPACE_DIR})`)
+  updater.start()
 })
 
 // A promise nobody caught, e.g. from a runner's odd answer, is a bug to fix, not a reason to drop every chat.

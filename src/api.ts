@@ -43,12 +43,15 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 const get = <T>(path: string) => request<T>('GET', path)
 
-export type Config = { defaultCwd: string; scratchCwd: string; port: number }
+/** `version` is the release's (package.json's), 0.0.0 outside one. */
+export type Config = { defaultCwd: string; scratchCwd: string; port: number; version: string }
 
 type CardPatch = Partial<Pick<Card, 'title' | 'description' | 'status' | 'position' | 'parentId'>>
 
 export const api = {
   config: () => get<Config>('/api/config'),
+  /** Restarts the hub into the update it's downloaded (server/update.ts). */
+  restartToUpdate: () => request<void>('POST', '/api/update'),
   sessions: () => get<SessionSummary[]>('/api/sessions'),
   /** A page of archived chats: in a project, or on no card, and matching a search, if asked. */
   archivedSessions: (opts: { project?: number | 'none'; q?: string; limit: number; after?: string }) =>

@@ -18,7 +18,7 @@ Badger is a web UI for [Claude Code](https://claude.com/claude-code) that runs o
 
 - **The full Claude Code.** Driven through the [Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk), not a reimplementation. Plan mode, auto mode, model picker, images, queued messages.
 - **Terminals beside the chat.** Tiled around the conversation. Claude can start, read and restart them, and wait for a dev server to come up.
-- **Previews.** Anything listening on a port opens in a panel at `<port>.your-host`, hot reload included. Claude can look into the page you have open, run code in it, read its console and screenshot it, so "this bit's broken" is enough to go on. It can also check pages itself in a headless Chromium (in the Docker image).
+- **Previews.** Anything listening on a port opens in a panel at `<port>.your-host`, hot reload included. Claude can look into the page you have open, run code in it, read its console and screenshot it, so "this bit's broken" is enough to go on. It can also check pages itself in a headless Chromium (in the Docker image, or on Linux with Chromium installed).
 - **A project board.** Cards hold chats from any repo. Claude can read and update the board, and the radar shows what needs you across every project.
 - **Runners on other machines.** One Badger (the hub, e.g. on a NAS) can run chats and terminals on your laptops too, next to their files, so everyone shares one board while big builds stay local.
 - **Tools and scripts.** Everything Claude can do in Badger is both a tool and a function it can script with the `run_script` tool: `await badger.cards.list({ status: "review" })`, so bulk changes are one loop instead of dozens of calls.
@@ -48,6 +48,20 @@ mkdir badger && docker compose up -d   # on :3001
 
 That pulls `ghcr.io/ria8651/badger` (amd64 and arm64). Open a terminal in Badger and log in once with `claude`, `gh auth login` and `git config --global …`. Everything persists in `./badger`: logins, transcripts, the database and your repos (in `~/code`).
 
+### Linux
+
+On x64 or arm64 with glibc (Debian, Ubuntu, a Proxmox LXC…), as the user Badger should run as (no root needed):
+
+```bash
+curl -fsSL https://github.com/ria8651/badger/releases/latest/download/install.sh | sh
+```
+
+That installs Badger in `~/.badger` and runs it as a systemd user service on `127.0.0.1:3001`, with your repos in `~/code`. It carries its own Node and `claude`, so it needs only git from the system, and Chromium if you want Claude to check pages in a headless browser (it's found on the PATH). Options go after `sh -s --`: `--host 0.0.0.0` and `--port N`. Settings are in `~/.badger/badger.env`, and logs come from `journalctl --user -u badger`. Open a terminal in Badger and log in once with `claude`.
+
+User services stop at logout unless the user lingers. The installer turns that on where it's allowed, and otherwise says to run `sudo loginctl enable-linger $USER`. They also need a login session: from `pct enter` or `su` there's none, so log in over SSH, or with `machinectl shell user@`. Run as root, it installs for root, and Claude Code won't offer bypass permissions mode there unless `IS_SANDBOX=1` is in `badger.env`.
+
+Badger updates itself. It downloads new releases in the background, and the sidebar offers **Update**, which restarts into the new one (it asks first if chats are running). Terminals carry on through the restart. The version before it is kept, and `~/.badger/previous` points to it, so to go back: `ln -sfn "$(readlink ~/.badger/previous)" ~/.badger/current && systemctl --user restart badger`. Running the installer again updates too. To build it yourself: `node scripts/build-linux.mjs` makes `build/badger-linux-<arch>.tar.gz`, and `./install.sh` inside it installs that build.
+
 ### From source
 
 ```bash
@@ -71,6 +85,8 @@ Chats and terminals can run on other machines too, next to their files, while th
 ```bash
 pnpm remote --hub https://badger.example.com --token badger_… [--workspace ~/code]
 ```
+
+With the Linux install, it's `badger remote` with the same options.
 
 It connects out to the hub (so NAT is fine), reconnects whenever the connection drops, and uses that machine's own `claude` login. New chats pick a runner and a folder on it; a chat stays on the runner it started on. While a runner is offline its chats can still be read but not run. Previews of a runner's ports open at `localhost` there, so only a browser on that machine shows them, and Claude can't drive those pages. Runner data (the PTY host's socket) goes in `~/.badger/runner`.
 

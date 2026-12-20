@@ -1,4 +1,7 @@
 import { createSignal } from 'solid-js'
+import { api, socket } from './api.ts'
+import { confirmBy, showError } from './components/Popover.tsx'
+import { LOCAL, machines } from './machines.ts'
 
 /**
  * The macOS app (app/ in this repo): what it offers the page, which app/inject.js puts on `window.badgerApp` before
@@ -45,12 +48,41 @@ export const app = window.badgerApp
 // For what's styled differently in the app (src/index.css).
 if (app) document.documentElement.dataset.app = ''
 
-/** The version of the app's update waiting to be installed: the sidebar offers to restart for it. */
+/**
+ * The version of an update waiting to be installed: the app's, or a Linux install's, which the hub downloads itself
+ * (server/update.ts). The sidebar offers to restart for it.
+ */
 const [updateReady, setUpdateReady] = createSignal<string>()
 export { updateReady }
 if (app) {
   void app.updateReady().then((version) => version && setUpdateReady(version))
   app.onUpdateReady(setUpdateReady)
+}
+socket.on((e) => {
+  if (e.type === 'update_ready') setUpdateReady(e.version)
+})
+
+/**
+ * Restarts into the update: the app's own way, or the hub's, asking first if that would stop chats running on it.
+ * Every tab loads the new page once the hub's back (src/stores/config.ts).
+ */
+export async function restartToUpdate(anchor: Element): Promise<void> {
+  if (app) return app.restartToUpdate()
+  const version = updateReady()
+  const running = machines().find((m) => m.id === LOCAL)?.running ?? 0
+  if (running) {
+    const ask = {
+      message: `Restart to update to ${version}?`,
+      notes: [`${running === 1 ? 'A chat' : `${running} chats`} running here will stop. You can carry on with them once Badger’s back.`],
+      action: 'Restart',
+    }
+    if (!(await confirmBy(anchor, ask))) return
+  }
+  try {
+    await api.restartToUpdate()
+  } catch (err) {
+    showError('Couldn’t restart to update', err instanceof Error ? err.message : String(err), anchor)
+  }
 }
 
 // ── Moving the window ──
