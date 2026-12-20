@@ -83,6 +83,12 @@ else
   tar -xzf "$tmp/$name" -C "$tmp"
   src=$tmp/badger
 fi
+# Its Node needs a few libraries from the system: say which are missing, rather than install a Badger that can't start.
+if ! "$src/bin/node" --version > /dev/null 2>&1; then
+  libs=$(ldd "$src/bin/node" 2> /dev/null | sed -n 's/^[[:space:]]*\([^ ]*\) => not found$/\1/p' | tr '\n' ' ')
+  case $libs in *libatomic*) hint=' (on Debian and Ubuntu: sudo apt install libatomic1)' ;; *) hint='' ;; esac
+  die "its Node can't start here${libs:+, missing $libs}$hint"
+fi
 release=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$src/app/package.json")
 commit=$(cut -c1-12 "$src/COMMIT")
 name="$release-$commit"

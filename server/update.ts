@@ -116,7 +116,7 @@ export class Updater {
     const versions = join(install, 'versions')
     // There already, e.g. what was gone back from, or downloaded before a restart: offered again as it is.
     const there = readdirSync(versions).find((name) => name.startsWith(`${latest.version}-`) && !name.endsWith(PARTIAL))
-    if (there) return this.offer(latest.version, there)
+    if (there) return this.offer(latest.version, await startable(join(versions, there), there))
     const partial = join(versions, `${latest.version}${PARTIAL}`)
     rmSync(partial, { recursive: true, force: true })
     await mkdir(partial, { recursive: true })
@@ -131,7 +131,7 @@ export class Updater {
       const dir = `${latest.version}-${commit}`
       rmSync(join(versions, dir), { recursive: true, force: true })
       renameSync(partial, join(versions, dir))
-      this.offer(latest.version, dir)
+      this.offer(latest.version, await startable(join(versions, dir), dir))
     } catch (err) {
       rmSync(partial, { recursive: true, force: true })
       throw err
@@ -197,6 +197,19 @@ function installedAt(self: string, version: string): string | undefined {
   } catch {
     return undefined
   }
+}
+
+/**
+ * `name`, once its Node has been seen to start here, so an update that couldn't (needing a library this machine
+ * hasn't got, say) is never offered, as restarting into it would leave Badger down.
+ */
+async function startable(dir: string, name: string): Promise<string> {
+  try {
+    await promisify(execFile)(join(dir, 'bin/node'), ['--version'], { timeout: 30 * 1000 })
+  } catch (err) {
+    throw new Error(`Badger ${name} can't start here, so it isn't offered: ${(err as { stderr?: string }).stderr?.trim() || err}`)
+  }
+  return name
 }
 
 /** Whether version a is later than b: 1.10.0 than 1.9.2. */
