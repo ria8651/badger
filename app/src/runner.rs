@@ -55,6 +55,11 @@ pub fn ensure(app: &AppHandle, hub: &Url, token: &str, workspace: String) -> Res
     Ok(())
 }
 
+/// Whether it's running, for some hub: not if it's stopped, or gave up as it couldn't start again.
+pub fn running(app: &AppHandle) -> bool {
+    app.state::<Runner>().0.lock().unwrap().as_ref().is_some_and(|s| !s.thread.is_finished())
+}
+
 /// Stops it, if it's running.
 pub fn stop(app: &AppHandle) {
     let Some(s) = app.state::<Runner>().0.lock().unwrap().take() else { return };
