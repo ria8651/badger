@@ -10,6 +10,8 @@ export interface Request {
   params: string[]
   /** The body, parsed; {} when there's none. */
   json(): Promise<any>
+  /** From a browser on this machine (see `fromHere`), so what it opens, like a Finder window, opens in front of you. */
+  local: boolean
 }
 
 /** JSON with a status (204 has no body), or bytes with headers of their own. */
@@ -52,6 +54,20 @@ export function sameOrigin(req: IncomingMessage, checkHost: boolean): boolean {
   }
 }
 
+/**
+ * Whether a request is from a browser on this machine: over loopback, and to a local name. A proxy here that passes on
+ * the name it was reached by isn't; a tunnel to localhost (ssh -L), or a proxy that rewrites the name, looks it.
+ */
+function fromHere(req: IncomingMessage): boolean {
+  const from = req.socket.remoteAddress ?? ''
+  if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(from) || !req.headers.host) return false
+  try {
+    return LOCAL_NAMES.has(new URL(`http://${req.headers.host}`).hostname)
+  } catch {
+    return false
+  }
+}
+
 /** Whether binding to this host means only this machine can connect. */
 export const isLoopback = (host: string) => LOCAL_NAMES.has(host) || host === '::1'
 
@@ -89,7 +105,7 @@ export function httpHandler(
           if (m !== method) continue
           const match = typeof path === 'string' ? (path === url.pathname ? [path] : null) : url.pathname.match(path)
           if (!match) continue
-          const reply = await handler({ url, params: match.slice(1), json: () => readJson(req) })
+          const reply = await handler({ url, params: match.slice(1), json: () => readJson(req), local: fromHere(req) })
           if (Array.isArray(reply)) return json(...reply)
           res.writeHead(reply.status, reply.headers)
           return void res.end(reply.data)

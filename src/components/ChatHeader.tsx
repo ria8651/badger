@@ -8,6 +8,7 @@ import type { Ws } from '../terminals.ts'
 import { BasePicker, baseChanged, howText } from './BasePicker.tsx'
 import { BranchPicker } from './BranchPicker.tsx'
 import { FileChat } from './FileChat.tsx'
+import { OpenIn } from './OpenIn.tsx'
 import { RenameChat } from './RenameChat.tsx'
 import { TerminalButton } from './Terminals.tsx'
 import { GitDetail, GitSummary } from './GitSummary.tsx'
@@ -322,6 +323,9 @@ export function ChatHeader(props: {
         )}
       </Show>
       <div class="ml-auto flex shrink-0 items-center gap-1">
+        <Show when={props.cwd}>
+          {(dir) => <OpenIn target={{ path: dir(), machine: props.machine }} buttonClass={(open) => `${button} ${open ? 'bg-surface text-fg-2' : 'text-fg-3'}`} />}
+        </Show>
         <Show when={props.git && props.onDiff}>
           <button type="button" onClick={props.onDiff} title="Diff: every change, beside the chat" class={`${button} text-fg-3`}>
             <FileDiff class="size-3.5" />

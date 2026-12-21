@@ -4,6 +4,7 @@ import type { Actor } from '../db.ts'
 import { BadRequest, absolutePath } from '../errors.ts'
 import type { Machines } from '../machines.ts'
 import type { QuickActions } from '../quickActions.ts'
+import { reveal } from '../reveal.ts'
 import { IMAGE_PATH, entryImage } from '../transcriptImages.ts'
 import type { Transcripts } from '../transcripts.ts'
 import type { Chats } from './chats.ts'
@@ -40,7 +41,7 @@ export interface ApiDeps {
 
 /** The REST API, but for chats' and terminals' own routes, which their modules have. */
 export function apiRoutes(d: ApiDeps): Route[] {
-  return [['GET', '/api/config', () => [200, d.config]], ...cardRoutes(d), ...machineRoutes(d), ...quickActionRoutes(d), ...machineFileRoutes(d), imageRoute(d)]
+  return [['GET', '/api/config', ({ local }) => [200, { ...d.config, local }]], revealRoute(), ...cardRoutes(d), ...machineRoutes(d), ...quickActionRoutes(d), ...machineFileRoutes(d), imageRoute(d)]
 }
 
 /** The board. Every change tells every open tab to refetch. */
@@ -305,6 +306,22 @@ function machineFileRoutes({ machines, chats, listChanged }: ApiDeps): Route[] {
         return { status: 200, headers, data: Buffer.from(file.data, 'base64') }
       },
     ],
+  ]
+}
+
+/**
+ * Shows a file or folder of the hub's own machine in its file manager. Only for a browser on it: anywhere else, the
+ * window would open on a screen nobody's looking at.
+ */
+function revealRoute(): Route {
+  return [
+    'POST',
+    '/api/reveal',
+    async ({ json, local }) => {
+      if (!local) return [403, { error: 'Only a browser on the same machine as Badger can open its folders' }]
+      await reveal(absolutePath((await json()).path))
+      return [204, null]
+    },
   ]
 }
 

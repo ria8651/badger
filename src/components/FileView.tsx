@@ -14,6 +14,7 @@ import { QuoteSelection } from './QuoteSelection.tsx'
 import { Breadcrumbs } from './Breadcrumbs.tsx'
 import { Markdown } from './Markdown.tsx'
 import { OpenFile, fileLink, useOpenFile } from '../fileLinks.ts'
+import { OpenIn } from './OpenIn.tsx'
 import { GhostButton, PaneBar, Segmented } from './ui.tsx'
 import { Against } from './BasePicker.tsx'
 import { useChanges } from '../changes.ts'
@@ -350,6 +351,7 @@ export function FileView(props: {
               <TextWrap class="size-3.5" />
             </GhostButton>
           </Show>
+          <OpenIn target={{ path: props.path, machine: props.machine }} />
           <GhostButton title="Read it again" onClick={reload} class="-mr-1.5">
             <RotateCw class={`size-3.5 ${content.loading ? 'animate-spin' : ''}`} />
           </GhostButton>

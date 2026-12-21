@@ -44,12 +44,15 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 const get = <T>(path: string) => request<T>('GET', path)
 
 /** `version` is the release's (package.json's), 0.0.0 outside one. */
-export type Config = { defaultCwd: string; scratchCwd: string; port: number; version: string }
+/** `local`: this browser is on the hub's own machine, so it can show the hub's folders in its file manager. */
+export type Config = { defaultCwd: string; scratchCwd: string; port: number; version: string; local: boolean }
 
 type CardPatch = Partial<Pick<Card, 'title' | 'description' | 'status' | 'position' | 'parentId'>>
 
 export const api = {
   config: () => get<Config>('/api/config'),
+  /** Shows a file or folder on the hub's own machine in its file manager; only for a browser there (`Config.local`). */
+  reveal: (path: string) => request<void>('POST', '/api/reveal', { path }),
   /** Restarts the hub into the update it's downloaded (server/update.ts). */
   restartToUpdate: () => request<void>('POST', '/api/update'),
   sessions: () => get<SessionSummary[]>('/api/sessions'),

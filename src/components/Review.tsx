@@ -19,6 +19,7 @@ import { CodeRow } from './CodeRow.tsx'
 import { CommentBox, DraftBox, blobs, type Box } from './Comments.tsx'
 import { AskedItem } from './ReplyComments.tsx'
 import { Markdown } from './Markdown.tsx'
+import { OpenIn } from './OpenIn.tsx'
 import { Button, DiffCount, FileTypeIcon, GhostButton, LiveDot, PaneBar, PathLabel, ViewedBox, ViewedLine, noteClass } from './ui.tsx'
 
 /*
@@ -917,6 +918,9 @@ export function ReviewPage(props: {
                           </Show>
                           <div class="flex-1" />
                           <OpenFileButton onOpen={openerFor(file)} />
+                          <Show when={file.status !== 'deleted' && diff()?.root}>
+                            {(root) => <OpenIn size="sm" target={{ path: `${root()}/${file.path}`, machine: props.machine }} />}
+                          </Show>
                           <ViewedBox viewed={allViewed()} some={ids().some(isViewed)} onChange={(on) => setViewed(ids(), on)} />
                         </header>
                         <For each={s.hunks}>{(p) => hunk(p, { bar: s.hunks.length > 1 })}</For>

@@ -1,6 +1,7 @@
 import { For, Show } from 'solid-js'
 import { FRAMES, PALETTES, setTheme, themeChoice, type Frame, type Mode, type Palette } from '../theme.ts'
 import { powerMode, setPowerMode } from '../powerMode.tsx'
+import { EDITORS, editor, setEditor } from '../openers.ts'
 import { diffMarks, setDiffMarks } from '../prefs.ts'
 import { Segmented } from './ui.tsx'
 
@@ -80,6 +81,13 @@ export function Appearance() {
         ]}
         onChange={setDiffMarks}
       />
+
+      <h3 class="mt-8 text-sm font-medium text-fg">Editor</h3>
+      <p class="mt-1 mb-2 text-ui leading-relaxed text-fg-2">
+        Where chats’ folders and files open, from the button beside them. It opens on this computer, so a folder that’s on
+        another one won’t be found there.
+      </p>
+      <Segmented value={editor()} options={[...EDITORS.map((e) => ({ value: e.id, label: e.name })), { value: 'none' as const, label: 'None' }]} onChange={setEditor} />
 
       <h3 class="mt-8 text-sm font-medium text-fg">Power mode</h3>
       <p class="mt-1 mb-2 text-ui leading-relaxed text-fg-2">Sparks fly from the cursor and the screen shakes as you type. Keep it up for a combo.</p>
