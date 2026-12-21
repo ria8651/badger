@@ -274,6 +274,18 @@ const MIGRATIONS = [
      (0, 'Review changes', 'Have a subagent review the changes here and report back.'),
      (1, 'Merge', 'Merge this worktree into the main checkout''s branch.'),
      (2, 'Preview', 'Start a preview of this app.');`,
+  // The worktree each chat went into since it started, if it's still in it and its folder hasn't moved since (Transcripts' movedTo).
+  `UPDATE transcript_summaries SET data = json_set(data, '$.currentCwd', moved.cwd)
+   FROM (
+     SELECT session_id, cwd FROM (
+       SELECT session_id, json_extract(entry, '$.worktreeSession.worktreePath') AS cwd, row_number() OVER (PARTITION BY session_id ORDER BY n DESC) AS latest
+       FROM transcript_lines
+       WHERE subpath = '' AND (instr(entry, '"type":"worktree-state"') > 0 OR instr(entry, '"type":"relocated"') > 0) AND json_valid(entry)
+         AND json_extract(entry, '$.type') IN ('worktree-state', 'relocated')
+     )
+     WHERE latest = 1 AND typeof(cwd) = 'text' AND cwd <> ''
+   ) AS moved
+   WHERE moved.session_id = transcript_summaries.session_id;`,
 ]
 
 /** Who made a change. There are no users yet, so for now it's where the change came from. */

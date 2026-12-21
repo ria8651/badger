@@ -84,7 +84,11 @@ export class Transcripts {
       | { mtime: number; data: string }
       | undefined
     const prev: SessionSummaryEntry | undefined = row && { sessionId: batch.sessionId, mtime: row.mtime, data: JSON.parse(row.data) }
-    const next = foldSessionSummary(prev, { projectKey: batch.project, sessionId: batch.sessionId }, parse(batch.lines), { mtime: batch.mtime })
+    const entries = parse(batch.lines)
+    const next = foldSessionSummary(prev, { projectKey: batch.project, sessionId: batch.sessionId }, entries, { mtime: batch.mtime })
+    const moved = movedTo(entries)
+    if (moved) next.data.currentCwd = moved
+    else if (moved === null) delete next.data.currentCwd
     this.db
       .prepare(
         'INSERT INTO transcript_summaries (session_id, mtime, data) VALUES (?, ?, ?) ON CONFLICT (session_id) DO UPDATE SET mtime = excluded.mtime, data = excluded.data',
@@ -113,14 +117,27 @@ export class Transcripts {
     return entries
   }
 
-  /** Every chat's summary, or just one's. */
+  /** Every chat's summary, or just one's. Its folder is where it is now, which the SDK, keeping the first, doesn't know. */
   private summaries(sessionId?: string): SessionSummaryEntry[] {
     const rows = (
       sessionId === undefined
         ? this.db.prepare('SELECT session_id, mtime, data FROM transcript_summaries').all()
         : this.db.prepare('SELECT session_id, mtime, data FROM transcript_summaries WHERE session_id = ?').all(sessionId)
     ) as { session_id: string; mtime: number; data: string }[]
-    return rows.map((r) => ({ sessionId: r.session_id, mtime: r.mtime, data: JSON.parse(r.data) }))
+    return rows.map((r) => {
+      const { currentCwd, ...data } = JSON.parse(r.data)
+      return { sessionId: r.session_id, mtime: r.mtime, data: currentCwd ? { ...data, cwd: currentCwd } : data }
+    })
+  }
+
+  /** Where chats that have gone into a worktree started, by chat: Claude Code resumes there if the worktree's gone. */
+  startedIn(): Map<string, string> {
+    const rows = this.db
+      .prepare(
+        "SELECT session_id, json_extract(data, '$.cwd') AS cwd FROM transcript_summaries WHERE json_extract(data, '$.currentCwd') <> json_extract(data, '$.cwd')",
+      )
+      .all() as { session_id: string; cwd: string | null }[]
+    return new Map(rows.flatMap((r) => (r.cwd ? [[r.session_id, r.cwd] as const] : [])))
   }
 
   private subpaths(sessionId: string): string[] {
@@ -383,6 +400,23 @@ function parse(lines: string[]): SessionStoreEntry[] {
     } catch {}
   }
   return out
+}
+
+/**
+ * The worktree these entries last say Claude Code went into since the chat started: null if it came back out, to
+ * where it started, and undefined if they don't say. Not each line's own `cwd`, which is wherever the shell was, nor
+ * the environment Claude was told about, which can be an old one again after compacting. A folder moved since (see
+ * moveFolder) leaves the worktree's path behind, so it's back to where it started, which the SDK moves along itself.
+ */
+function movedTo(entries: SessionStoreEntry[]): string | null | undefined {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i] as { type?: unknown; worktreeSession?: { worktreePath?: unknown } | null }
+    if (e.type === 'relocated') return null
+    if (e.type !== 'worktree-state') continue
+    const path = e.worktreeSession?.worktreePath
+    return typeof path === 'string' && path ? path : null
+  }
+  return undefined
 }
 
 type Usage = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number }

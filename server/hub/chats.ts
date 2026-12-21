@@ -197,10 +197,10 @@ export class Chats {
    * the list either. Not a child chat, which isn't listed but shows inside the chat that started it.
    */
   async withSideChats(sessionId: string): Promise<SessionSummary[]> {
-    const { meta, transcripts } = this.d
+    const { meta } = this.d
     if (meta.parentOf(sessionId)) return []
     const ids = [sessionId, ...[...meta.sideChats()].flatMap(([id, s]) => (s.parent === sessionId ? [id] : []))]
-    const infos = await Promise.all(ids.map((id) => transcripts.info(id)))
+    const infos = await Promise.all(ids.map((id) => this.infoNow(id)))
     // Not the side chats unless there's the chat.
     return infos[0] ? this.summarize(infos.filter((i) => !!i)) : []
   }
@@ -252,9 +252,29 @@ export class Chats {
   }
 
   /** Every chat with a transcript, newest first, less those left out and child chats, which show inside the chat that started them. */
-  private infos(leaveOut: (id: string) => boolean): Promise<SDKSessionInfo[]> {
+  private async infos(leaveOut: (id: string) => boolean): Promise<SDKSessionInfo[]> {
     const children = new Set(this.d.meta.allChildren().map((c) => c.sessionId))
-    return this.d.transcripts.list((id) => children.has(id) || leaveOut(id))
+    return this.whereNow(await this.d.transcripts.list((id) => children.has(id) || leaveOut(id)))
+  }
+
+  /** One chat's info, in the folder it's in now: see whereNow. */
+  private async infoNow(id: string): Promise<SDKSessionInfo | undefined> {
+    const info = await this.d.transcripts.info(id)
+    return info && (await this.whereNow([info]))[0]
+  }
+
+  /**
+   * Chats that went into a worktree that's since been removed, e.g. merged, are where they started again: that's
+   * where Claude Code resumes them. Their transcripts can't say so, as it was done from outside them.
+   */
+  private async whereNow(infos: SDKSessionInfo[]): Promise<SDKSessionInfo[]> {
+    const { machines, placement, transcripts } = this.d
+    const started = transcripts.startedIn()
+    const moved = infos.filter((s) => s.cwd && started.has(s.sessionId) && !machines.live(s.sessionId))
+    if (!moved.length) return infos
+    const where = placement.machinesOf(moved.map((s) => s.sessionId))
+    const gone = await this.goneFolders(moved.map((s) => ({ machine: where.get(s.sessionId), cwd: s.cwd! })))
+    return infos.map((s) => (s.cwd && gone.get(where.get(s.sessionId) ?? '')?.has(s.cwd) ? { ...s, cwd: started.get(s.sessionId) } : s))
   }
 
   /**
@@ -378,11 +398,11 @@ export class Chats {
 
   /** What the board says about these chats, wherever they run. */
   async info(ids: string[]): Promise<ChatInfo[]> {
-    const { transcripts, machines, placement } = this.d
+    const { machines, placement } = this.d
     const where = placement.machinesOf(ids)
     return Promise.all(
       [...new Set(ids)].map(async (id) => {
-        const info = await transcripts.info(id)
+        const info = await this.infoNow(id)
         const machine = where.get(id)
         return { id, title: titleOf(info), cwd: machines.live(id)?.cwd ?? info?.cwd, machine, machineName: machine && machines.name(machine) }
       }),
@@ -475,7 +495,7 @@ export class Chats {
     const started = meta.startedBy(sessionId)
     const parent = started && { id: started.parentId, toolUseId: started.toolUseId, title: childTitle(started.kind) }
     const machine = placement.machineOf(sessionId)
-    const [history, info] = machine ? await Promise.all([transcripts.transcript(sessionId), transcripts.info(sessionId)]) : [[], undefined]
+    const [history, info] = machine ? await Promise.all([transcripts.transcript(sessionId), this.infoNow(sessionId)]) : [[], undefined]
     const runner = machine ? machines.get(machine) : undefined
     const base = { type: 'snapshot' as const, sessionId, machine, draft, children, ...(parent ? { parent } : {}) }
     /** Folders that are gone of those it may be in: its transcript's, and its process's as last heard, which may have just closed. */
@@ -733,7 +753,7 @@ export class Chats {
     o: { at?: string; machine?: unknown; cwd?: unknown; worktree?: string; draft?: string; side?: boolean; title?: string },
   ): Promise<string> {
     const { db, board, meta, transcripts, machines, placement } = this.d
-    const info = await transcripts.info(id)
+    const info = await this.infoNow(id)
     const fromMachine = placement.machineOf(id)
     const fromCwd = machines.live(id)?.cwd ?? info?.cwd
     if (!info || !fromMachine || !fromCwd) throw new BadRequest("This chat hasn't been saved yet, so it can't be forked")
