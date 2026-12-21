@@ -103,7 +103,7 @@ const account = new AccountLimits(
     viewers.toAll({ type: 'account_usage', usage })
   },
 )
-const updater = new Updater((version) => viewers.toAll({ type: 'update_ready', version }))
+const updater = new Updater((update) => viewers.toAll({ type: 'update_ready', ...update }))
 const terminals = new HubTerminals(machines, placement, viewers)
 const chats = new Chats({ db, board, meta, transcripts, machines, placement, viewers, attention, analytics, scratchDir: SCRATCH_DIR, listChanged, cardsChanged })
 const link: RunnerLink = new RunnerLink({

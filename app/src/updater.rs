@@ -68,18 +68,7 @@ fn check_and_say(app: &AppHandle) {
         return say("Badger", "This Badger wasn't built for a release, so it doesn't update.".into(), MessageDialogKind::Info);
     }
     match check(app) {
-        Ok(true) => {
-            let Some(version) = version(app) else { return };
-            let now = app
-                .dialog()
-                .message("It'll be installed when Badger quits, or you can restart to update now.")
-                .title(format!("Badger {version} is ready"))
-                .buttons(MessageDialogButtons::OkCancelCustom("Restart to Update".into(), "Later".into()))
-                .blocking_show();
-            if now {
-                restart_to_update(app);
-            }
-        }
+        Ok(true) => offer(app),
         Ok(false) => say("You're up to date", format!("Badger {current} is the newest version."), MessageDialogKind::Info),
         Err(e) => say("Couldn't check for updates", e.to_string(), MessageDialogKind::Error),
     }
@@ -132,12 +121,37 @@ pub fn install(app: &AppHandle) {
     }
 }
 
-/// From the menu or the page: installs the update and starts again, after asking if that would stop chats.
-pub fn restart_to_update(app: &AppHandle) {
+/// From the menu, or once a check from it finds one: shows the update waiting in the page, which says what's new and
+/// offers to restart (src/app.ts). A page that can't, like an older hub's or the list of connections, has the app ask.
+pub fn offer(app: &AppHandle) {
+    let Some(window) = window::main(app) else { return ask(app) };
+    window::show(app);
+    let _ = window.eval("window.__badgerShowUpdate ? window.__badgerShowUpdate() : window.__TAURI_INTERNALS__.invoke('ask_to_update')");
+}
+
+/// Offers to restart into the update waiting, in a dialog of the app's.
+fn ask(app: &AppHandle) {
     let Some(version) = version(app) else { return };
     let app = app.clone();
     thread::spawn(move || {
-        if busy(&app) {
+        let now = app
+            .dialog()
+            .message("It'll be installed when Badger quits, or you can restart to update now.")
+            .title(format!("Badger {version} is ready"))
+            .buttons(MessageDialogButtons::OkCancelCustom("Restart to Update".into(), "Later".into()))
+            .blocking_show();
+        if now {
+            restart_to_update(&app, false);
+        }
+    });
+}
+
+/// Installs the update and starts again, after asking if that would stop chats, unless the page already has.
+pub fn restart_to_update(app: &AppHandle, asked: bool) {
+    let Some(version) = version(app) else { return };
+    let app = app.clone();
+    thread::spawn(move || {
+        if !asked && busy(&app) {
             let go = app
                 .dialog()
                 .message("Chats running on this Mac will stop. You can carry on with them once Badger's back.")
@@ -168,8 +182,30 @@ pub fn update_ready(app: AppHandle) -> Option<String> {
     version(&app)
 }
 
-/// The page's button: as the menu's Restart to Update.
+/// The update waiting, for the page to show before restarting into it: its version, this one, the changelog it was
+/// released with (latest.json's notes), and whether restarting would stop chats. Async, so asking the app's Badger
+/// about its chats doesn't hold up the main thread.
 #[tauri::command]
-pub fn restart_for_update(app: AppHandle) {
-    restart_to_update(&app);
+pub async fn update_info(app: AppHandle) -> Option<serde_json::Value> {
+    let mut info = {
+        let pending = app.state::<Pending>();
+        let pending = pending.0.lock().unwrap();
+        let (update, _) = pending.as_ref()?;
+        serde_json::json!({ "version": update.version, "current": update.current_version, "notes": update.body })
+    };
+    info["busy"] = busy(&app).into();
+    Some(info)
+}
+
+/// The page's Restart: once it's asked about the chats that would stop (`asked`), or for the app to ask, as an older
+/// page leaves it to.
+#[tauri::command]
+pub fn restart_for_update(app: AppHandle, asked: Option<bool>) {
+    restart_to_update(&app, asked.unwrap_or(false));
+}
+
+/// From a page that can't show the update itself (offer).
+#[tauri::command]
+pub fn ask_to_update(app: AppHandle) {
+    ask(&app);
 }

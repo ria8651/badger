@@ -15,6 +15,7 @@ import { mkdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
+import { newer } from '../shared/versions.ts'
 import { REPO } from './env.ts'
 import type { Route } from './hub/http.ts'
 
@@ -40,10 +41,17 @@ const DOWNLOAD_TIMEOUT_MS = 15 * 60 * 1000
 const VERSION = /^\d+\.\d+\.\d+$/
 const COMMIT = /^[0-9a-f]{12}$/
 
-/** What release.yml publishes for Linux: the version and, per arch, its build. */
+/** What release.yml publishes for Linux: the version, its CHANGELOG.md, and, per arch, its build. */
 interface Manifest {
   version: string
+  notes?: string
   files: Record<string, { url: string; sha256: string }>
+}
+
+/** An update downloaded and waiting: its version, and the changelog it came with, for the page to show what's new. */
+export interface Pending {
+  version: string
+  notes?: string
 }
 
 export class Updater {
@@ -53,16 +61,16 @@ export class Updater {
   private readonly self = realpathSync(dirname(REPO))
   readonly version: string = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version
   /** The version downloaded and waiting, and its folder. */
-  private ready: { version: string; dir: string } | undefined
+  private ready: (Pending & { dir: string }) | undefined
   private checking: Promise<void> | undefined
 
-  constructor(private readonly onReady: (version: string) => void) {
+  constructor(private readonly onReady: (update: Pending) => void) {
     this.install = installedAt(this.self, this.version)
   }
 
-  /** The version waiting for a restart, if there's one. */
-  get pending(): string | undefined {
-    return this.ready?.version
+  /** The update waiting for a restart, if there's one. */
+  get pending(): Pending | undefined {
+    return this.ready && { version: this.ready.version, notes: this.ready.notes }
   }
 
   /** Clears out old versions, then checks now and every few hours. */
@@ -112,11 +120,12 @@ export class Updater {
     if (!newer(latest.version, this.ready?.version ?? this.version)) return
     const file = latest.files[process.arch]
     if (!file) throw new Error(`Badger ${latest.version} has no build for ${process.arch}`)
+    const update: Pending = { version: latest.version, notes: typeof latest.notes === 'string' ? latest.notes : undefined }
 
     const versions = join(install, 'versions')
     // There already, e.g. what was gone back from, or downloaded before a restart: offered again as it is.
     const there = readdirSync(versions).find((name) => name.startsWith(`${latest.version}-`) && !name.endsWith(PARTIAL))
-    if (there) return this.offer(latest.version, await startable(join(versions, there), there))
+    if (there) return this.offer(update, await startable(join(versions, there), there))
     const partial = join(versions, `${latest.version}${PARTIAL}`)
     rmSync(partial, { recursive: true, force: true })
     await mkdir(partial, { recursive: true })
@@ -131,7 +140,7 @@ export class Updater {
       const dir = `${latest.version}-${commit}`
       rmSync(join(versions, dir), { recursive: true, force: true })
       renameSync(partial, join(versions, dir))
-      this.offer(latest.version, await startable(join(versions, dir), dir))
+      this.offer(update, await startable(join(versions, dir), dir))
     } catch (err) {
       rmSync(partial, { recursive: true, force: true })
       throw err
@@ -139,11 +148,11 @@ export class Updater {
   }
 
   /** Makes `dir` the version waiting, in place of one downloaded before it, which won't be needed now. */
-  private offer(version: string, dir: string): void {
+  private offer(update: Pending, dir: string): void {
     if (this.ready && this.ready.dir !== dir) rmSync(join(this.install!, 'versions', this.ready.dir), { recursive: true, force: true })
-    this.ready = { version, dir }
-    console.log(`Badger ${version} is ready to restart into`)
-    this.onReady(version)
+    this.ready = { ...update, dir }
+    console.log(`Badger ${update.version} is ready to restart into`)
+    this.onReady(update)
   }
 
   /**
@@ -210,14 +219,6 @@ async function startable(dir: string, name: string): Promise<string> {
     throw new Error(`Badger ${name} can't start here, so it isn't offered: ${(err as { stderr?: string }).stderr?.trim() || err}`)
   }
   return name
-}
-
-/** Whether version a is later than b: 1.10.0 than 1.9.2. */
-export function newer(a: string, b: string): boolean {
-  const pa = a.split('.').map(Number)
-  const pb = b.split('.').map(Number)
-  for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0)
-  return false
 }
 
 /** `url` into `path`, checked against its sha256 as it goes. */

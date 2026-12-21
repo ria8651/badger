@@ -1,7 +1,7 @@
 import { createSignal } from 'solid-js'
 import { api, socket } from './api.ts'
-import { confirmBy, showError } from './components/Popover.tsx'
 import { LOCAL, machines } from './machines.ts'
+import { config } from './stores/config.ts'
 
 /**
  * The macOS app (app/ in this repo): what it offers the page, which app/inject.js puts on `window.badgerApp` before
@@ -21,12 +21,28 @@ interface BadgerApp {
   placeTrafficLights(left: number, middle: number): void
   /** The version of an update that's downloaded and waiting to be installed, if there is one. */
   updateReady(): Promise<string | null | undefined>
+  /** The update waiting, to show before restarting into it. Not in apps before 0.6.0. */
+  updateInfo?(): Promise<AppUpdate | null | undefined>
   /** Calls `listener` once an update's downloaded. */
   onUpdateReady(listener: (version: string) => void): void
-  /** Installs the waiting update and starts the app again, asking first if that would stop chats. */
-  restartToUpdate(): void
+  /**
+   * Installs the waiting update and starts the app again, asking first if that would stop chats, unless the page has
+   * (`asked`).
+   */
+  restartToUpdate(asked?: boolean): void
   /** Calls `listener` when a frame in the page can't load, which WebKit leaves blank; returns a function that stops it. */
   onFrameFailed(listener: (failure: FrameFailure) => void): () => void
+}
+
+/** An update the app has waiting (app/src/updater.rs). */
+export interface AppUpdate {
+  version: string
+  /** The app's version now. */
+  current: string
+  /** The CHANGELOG.md it was released with. */
+  notes?: string | null
+  /** Whether restarting would stop chats: the app's Badger's, or ones this Mac runs for a hub. */
+  busy: boolean
 }
 
 /** Why a frame couldn't load, as WebKit put it. */
@@ -41,6 +57,8 @@ export interface FrameFailure {
 declare global {
   interface Window {
     badgerApp?: BadgerApp
+    /** The app calls this to show the update waiting, from its menu (app/src/updater.rs). */
+    __badgerShowUpdate?: () => void
   }
 }
 
@@ -50,39 +68,66 @@ if (app) document.documentElement.dataset.app = ''
 
 /**
  * The version of an update waiting to be installed: the app's, or a Linux install's, which the hub downloads itself
- * (server/update.ts). The sidebar offers to restart for it.
+ * (server/update.ts), with the changelog the hub's came with. The sidebar offers to restart for it.
  */
 const [updateReady, setUpdateReady] = createSignal<string>()
+const [hubUpdate, setHubUpdate] = createSignal<{ version: string; notes?: string }>()
 export { updateReady }
 if (app) {
   void app.updateReady().then((version) => version && setUpdateReady(version))
   app.onUpdateReady(setUpdateReady)
 }
 socket.on((e) => {
-  if (e.type === 'update_ready') setUpdateReady(e.version)
+  if (e.type !== 'update_ready') return
+  setUpdateReady(e.version)
+  setHubUpdate({ version: e.version, notes: e.notes })
 })
 
+/** Whether the update's shown, with what's new in it and a button to restart (UpdateDialog). App shows it. */
+const [updateShown, setUpdateShown] = createSignal(false)
+export { updateShown, setUpdateShown }
+if (app) window.__badgerShowUpdate = () => setUpdateShown(true)
+
+/** The update waiting, as the dialog shows it. */
+export interface Update {
+  /** Whose it is: the app's, or the hub's (a Linux install's, which the app may be showing too). */
+  from: 'app' | 'hub'
+  version: string
+  /** The version running now. */
+  current: string
+  notes?: string
+  /** How many chats restarting would stop, or true for some. */
+  stops: number | boolean
+}
+
 /**
- * Restarts into the update: the app's own way, or the hub's, asking first if that would stop chats running on it.
+ * The update waiting: the app's, or else the hub's. Undefined if there's none, it's gone, or the app wouldn't say.
+ */
+export async function pendingUpdate(): Promise<Update | undefined> {
+  if (app) {
+    try {
+      const info = await app.updateInfo?.()
+      if (info) return { from: 'app', version: info.version, current: info.current, notes: info.notes ?? undefined, stops: info.busy }
+      // An app from before updateInfo: it asks about the chats itself.
+      const version = app.updateInfo ? undefined : await app.updateReady()
+      if (version) return { from: 'app', version, current: '', stops: false }
+    } catch (err) {
+      console.error('Asking the app about its update failed:', err)
+    }
+  }
+  const hub = hubUpdate()
+  const current = config()?.version
+  if (!hub || !current) return undefined
+  return { from: 'hub', ...hub, current, stops: machines().find((m) => m.id === LOCAL)?.running ?? 0 }
+}
+
+/**
+ * Restarts into the update, once the dialog has said which chats it would stop: the app's own way, or the hub's.
  * Every tab loads the new page once the hub's back (src/stores/config.ts).
  */
-export async function restartToUpdate(anchor: Element): Promise<void> {
-  if (app) return app.restartToUpdate()
-  const version = updateReady()
-  const running = machines().find((m) => m.id === LOCAL)?.running ?? 0
-  if (running) {
-    const ask = {
-      message: `Restart to update to ${version}?`,
-      notes: [`${running === 1 ? 'A chat' : `${running} chats`} running here will stop. You can carry on with them once Badger’s back.`],
-      action: 'Restart',
-    }
-    if (!(await confirmBy(anchor, ask))) return
-  }
-  try {
-    await api.restartToUpdate()
-  } catch (err) {
-    showError('Couldn’t restart to update', err instanceof Error ? err.message : String(err), anchor)
-  }
+export async function restartToUpdate(update: Update): Promise<void> {
+  if (update.from === 'app') return app?.restartToUpdate(true)
+  await api.restartToUpdate()
 }
 
 // ── Moving the window ──

@@ -2,6 +2,7 @@ import { For, Match, Show, Switch, createEffect, createSignal, onCleanup, onMoun
 import { PanelLeft, Plus } from './icons'
 import { descendants } from '../shared/cardTree.ts'
 import { socket } from './api.ts'
+import { setUpdateShown, updateShown } from './app.ts'
 import { attention, looking, needsYou, notify, onAttention } from './attention.ts'
 import { chatStarted, homeId, newChat as newChatIn } from './drafts.ts'
 import { lastWorkedIn } from './folders.ts'
@@ -24,6 +25,7 @@ import { TerminalPage } from './components/Terminals.tsx'
 import { Settings, closeSettings, openSettings, settingsOpen } from './components/Settings.tsx'
 import { Sidebar } from './components/Sidebar.tsx'
 import { Switcher } from './components/Switcher.tsx'
+import { UpdateDialog } from './components/WhatsNew.tsx'
 import { ImageViewer } from './components/ImageViewer.tsx'
 import { Loading, modalOpen } from './components/ui.tsx'
 
@@ -240,6 +242,9 @@ export function App() {
       </div>
       <Show when={settingsOpen()}>
         {(section) => <Settings section={section()} onClose={closeSettings} />}
+      </Show>
+      <Show when={updateShown()}>
+        <UpdateDialog onClose={() => setUpdateShown(false)} />
       </Show>
       <Show when={switcher()}>
         <Switcher current={current()} onClose={() => setSwitcher(false)} />

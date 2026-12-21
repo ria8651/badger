@@ -1,6 +1,6 @@
 import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup, type Component } from 'solid-js'
 import { Dynamic } from 'solid-js/web'
-import { Check, CircleCheck, Copy, Ellipsis, GripVertical, Laptop, Loader2, Palette, Pencil, Plus, Server, SlidersHorizontal, Trash2, TriangleAlert, X, Zap } from '../icons'
+import { Check, CircleCheck, Copy, Ellipsis, GripVertical, Laptop, Loader2, Palette, Pencil, Plus, ScrollText, Server, SlidersHorizontal, Trash2, TriangleAlert, X, Zap } from '../icons'
 import type { Machine, QuickAction } from '../../shared/protocol.ts'
 import { api } from '../api.ts'
 import { quickActions, saveQuickActions } from '../actions.ts'
@@ -8,6 +8,7 @@ import { machines } from '../machines.ts'
 import { terminals } from '../terminals.ts'
 import { Appearance, Theme } from './Appearance.tsx'
 import { Button, Menu, inputClass, ltr, noteClass, plural, Dialog, DialogTitle } from './ui.tsx'
+import { WhatsNew } from './WhatsNew.tsx'
 
 interface Section {
   id: string
@@ -21,6 +22,7 @@ const SECTIONS: Section[] = [
   { id: 'appearance', label: 'Appearance', icon: SlidersHorizontal, view: Appearance },
   { id: 'quick-actions', label: 'Quick actions', icon: Zap, view: QuickActions },
   { id: 'runners', label: 'Runners', icon: Server, view: Runners },
+  { id: 'whats-new', label: 'What’s new', icon: ScrollText, view: WhatsNew },
 ]
 
 /** The section Settings is open at, if it's open. App shows it. */

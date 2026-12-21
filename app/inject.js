@@ -21,7 +21,8 @@
     toggleZoom: () => invoke('plugin:window|internal_toggle_maximize'),
     placeTrafficLights: (left, middle) => invoke('place_traffic_lights', { left, middle }),
     updateReady: () => invoke('update_ready'),
-    restartToUpdate: () => invoke('restart_for_update'),
+    updateInfo: () => invoke('update_info'),
+    restartToUpdate: (asked) => invoke('restart_for_update', { asked: Boolean(asked) }),
     onUpdateReady: (listener) => (updateListener = listener),
     onFrameFailed: (listener) => (frameListeners.add(listener), () => frameListeners.delete(listener)),
   }

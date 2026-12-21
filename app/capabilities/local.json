@@ -12,6 +12,7 @@
     "allow-save-hub",
     "allow-open-connection",
     "allow-remove-hub",
-    "allow-reopen"
+    "allow-reopen",
+    "allow-ask-to-update"
   ]
 }

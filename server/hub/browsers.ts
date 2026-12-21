@@ -42,7 +42,7 @@ export function serveBrowser(ws: WebSocket, d: BrowserDeps): void {
   if (latest) viewers.send(ws, { type: 'account_usage', usage: latest })
   void d.account.refresh()
   viewers.send(ws, { type: 'attention', chats: d.attention.chats() })
-  if (d.updater.pending) viewers.send(ws, { type: 'update_ready', version: d.updater.pending })
+  if (d.updater.pending) viewers.send(ws, { type: 'update_ready', ...d.updater.pending })
   // Each chat's events are handled in order, so a snapshot can't overtake a later status. Chats don't wait on
   // each other: one whose machine has stopped answering doesn't hold up the rest of the tab.
   const chains = new Map<string, Promise<void>>()

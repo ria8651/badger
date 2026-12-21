@@ -3,7 +3,7 @@ import { Dynamic } from 'solid-js/web'
 import { Archive, ArchiveRestore, Bell, BellOff, Bot, ChevronDown, ChevronRight, CircleArrowUp, Columns3, FolderInput, Loader2, MessagesSquare, Pencil, Plus, Radar as RadarIcon, Search, Settings as SettingsIcon, Trash2, X } from '../icons'
 import type { Card, NestedChat, SessionSummary } from '../../shared/protocol.ts'
 import { api } from '../api.ts'
-import { app, restartToUpdate, updateReady } from '../app.ts'
+import { app, setUpdateShown, updateReady } from '../app.ts'
 import { createArchivedList } from '../archivedList.ts'
 import { attention, needsYou, notifications, toggleNotifications } from '../attention.ts'
 import { searchChats } from '../chatSearch.ts'
@@ -173,8 +173,8 @@ export function Sidebar(props: {
         <Show when={updateReady()}>
           {(version) => (
             <button
-              onClick={(e) => void restartToUpdate(e.currentTarget)}
-              title={`Badger ${version()} is ready: restart to update`}
+              onClick={() => setUpdateShown(true)}
+              title={`Badger ${version()} is ready: see what’s new, and restart to update`}
               class="flex h-7 items-center gap-1.5 rounded-button-md px-2 text-ui text-fg-2 transition-colors hover:bg-surface hover:text-fg pointer-coarse:h-10"
             >
               <CircleArrowUp class="size-4" />

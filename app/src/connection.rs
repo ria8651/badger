@@ -28,14 +28,16 @@ use crate::{
 };
 
 /// What Badger's page may ask of the app, wherever it's served from (capabilities/default.json says so for localhost).
-const PAGE_PERMISSIONS: [&str; 7] = [
+const PAGE_PERMISSIONS: [&str; 9] = [
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
     "allow-set-badge",
     "allow-notify",
     "allow-place-traffic-lights",
     "allow-update-ready",
+    "allow-update-info",
     "allow-restart-for-update",
+    "allow-ask-to-update",
 ];
 /// How long a hub gets to answer before the window says it can't reach it.
 const REACH_TIMEOUT: Duration = Duration::from_secs(5);
@@ -224,7 +226,7 @@ pub fn on_menu(app: &AppHandle, event: MenuEvent) {
             app.state::<State>().opening.fetch_add(1, Ordering::SeqCst);
             show_loading(app, "connections");
         }
-        "update" => updater::restart_to_update(app),
+        "update" => updater::offer(app),
         "check-update" => updater::check_now(app),
         "reload" => {
             if let Some(window) = window::main(app) {

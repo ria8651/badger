@@ -721,8 +721,11 @@ export type ServerEvent =
   | { type: 'context'; sessionId: string; usage: ContextUsage }
   /** Plan limits; sent on connect and whenever they're read again. */
   | { type: 'account_usage'; usage: AccountUsage }
-  /** A newer Badger is downloaded, to restart into (server/update.ts, a Linux install only). */
-  | { type: 'update_ready'; version: string }
+  /**
+   * A newer Badger is downloaded, to restart into (server/update.ts, a Linux install only), with the CHANGELOG.md it
+   * was released with, if it said.
+   */
+  | { type: 'update_ready'; version: string; notes?: string }
   | { type: 'permission_request'; sessionId: string; permission: PendingPermission }
   /** Another viewer changed the answers picked in a pending AskUserQuestion. */
   | { type: 'answer_draft'; sessionId: string; requestId: string; answers: AnswerDraft }

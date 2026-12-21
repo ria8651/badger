@@ -1,19 +1,14 @@
 name: Release
 
-# Run by hand from the Actions tab: picks the next version from the latest v* tag (0.1.0 if there's none), builds
-# Badger.app and the Docker image (see image.yml) from the default branch side by side, then, if both built, publishes
-# the app as a GitHub release, which tags that commit. Tags are where versions live: nothing is committed, and
-# package.json's version is only set in the build. The app is signed with the SIGNING_CERT_P12 secret (see
-# scripts/make-cert.sh), and its update with TAURI_SIGNING_PRIVATE_KEY, which installed apps check latest.json for.
+# Run by hand from the Actions tab, once CHANGELOG.md's top section is named for the version to release (## 0.6.0 —
+# 2026-12-21; the release-notes skill writes it): builds Badger.app and the Docker image (see image.yml) from the
+# default branch side by side, then, if both built, publishes the app as a GitHub release with that section as its
+# notes, which tags that commit. Tags are where versions live: nothing is committed, and package.json's version is
+# only set in the build. The app is signed with the SIGNING_CERT_P12 secret (see scripts/make-cert.sh), and its update
+# with TAURI_SIGNING_PRIVATE_KEY, which installed apps check latest.json for.
 
 on:
   workflow_dispatch:
-    inputs:
-      bump:
-        description: Which part of the version goes up
-        type: choice
-        options: [patch, minor, major]
-        default: patch
 
 permissions:
   contents: write
@@ -34,23 +29,22 @@ jobs:
         with:
           fetch-depth: 0
 
+      # CHANGELOG.md's top section says the version: one later than the last released, and not released yet.
       - id: next
         run: |
+          top=$(grep -m 1 '^## ' CHANGELOG.md | sed 's/^## //')
+          next=${top%% *}
+          if ! [[ "$next" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::CHANGELOG.md's top section is \"$top\": name it for the version to release, like \"## 0.6.0 — $(date -u +%F)\" (the release-notes skill does)."
+            exit 1
+          fi
           last=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)
-          if [ -z "$last" ]; then
-            next=0.1.0
-          else
-            IFS=. read -r major minor patch <<< "${last#v}"
-            case "$BUMP" in
-              major) next="$((major + 1)).0.0" ;;
-              minor) next="$major.$((minor + 1)).0" ;;
-              patch) next="$major.$minor.$((patch + 1))" ;;
-            esac
+          if [ -n "$last" ] && { [ "${last#v}" = "$next" ] || [ "$(printf '%s\n' "${last#v}" "$next" | sort -V | tail -n 1)" != "$next" ]; }; then
+            echo "::error::CHANGELOG.md's top section is $next, but $last is out already: add a section for the next version."
+            exit 1
           fi
           echo "${last:-no release yet} → v$next" >> "$GITHUB_STEP_SUMMARY"
           echo "version=$next" >> "$GITHUB_OUTPUT"
-        env:
-          BUMP: ${{ inputs.bump }}
 
   macos:
     needs: version
@@ -198,6 +192,7 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        # The files at the top, like CHANGELOG.md, come too.
         with:
           sparse-checkout: scripts/linux
 
@@ -213,6 +208,7 @@ jobs:
           merge-multiple: true
 
       # What Linux installs check (server/update.ts), at releases/latest/download/latest-linux.json, and the installer.
+      # The whole changelog goes with it, so the page can show what's new since whichever version it's updating from.
       - name: Describe the Linux builds
         run: |
           files='{}'
@@ -222,26 +218,33 @@ jobs:
               --arg sha256 "$(cut -d' ' -f1 "out/badger-linux-$arch.tar.gz.sha256")" \
               '.[$arch] = {url: $url, sha256: $sha256}' <<< "$files")
           done
-          jq -n --arg version "$VERSION" --argjson files "$files" '{version: $version, files: $files}' > out/latest-linux.json
+          jq -n --arg version "$VERSION" --rawfile notes CHANGELOG.md --argjson files "$files" \
+            '{version: $version, notes: $notes, files: $files}' > out/latest-linux.json
           cat out/latest-linux.json
           cp scripts/linux/install.sh out/install.sh
 
-      # What installed apps check (tauri.conf.json): this release's version, its update and that update's signature.
-      # The latest release's is at releases/latest/download/latest.json.
+      # What installed apps check (tauri.conf.json): this release's version, its changelog (as Linux's), its update and
+      # that update's signature. The latest release's is at releases/latest/download/latest.json.
       - name: Describe the update
         run: |
           jq -n \
             --arg version "$VERSION" \
+            --rawfile notes CHANGELOG.md \
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --arg signature "$(cat "out/Badger_${VERSION}_aarch64.app.tar.gz.sig")" \
             --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/Badger_${VERSION}_aarch64.app.tar.gz" \
-            '{version: $version, pub_date: $date, platforms: {"darwin-aarch64": {signature: $signature, url: $url}}}' \
+            '{version: $version, notes: $notes, pub_date: $date, platforms: {"darwin-aarch64": {signature: $signature, url: $url}}}' \
             > out/latest.json
           cat out/latest.json
 
+      # Its notes: its section of CHANGELOG.md, then how to install it.
       - name: Publish the release, tagging the commit it was built from
         run: |
-          cat > notes.md <<'EOF'
+          awk '/^## /{n++; next} n==1' CHANGELOG.md > notes.md
+          cat >> notes.md <<'EOF'
+
+          ## Install
+
           **macOS (Apple Silicon):** download the `.dmg` and drag Badger to Applications. It's self-signed, not notarised by Apple, so macOS won't open it the first time: open it once, then **System Settings → Privacy & Security → Open Anyway**. Once installed it updates itself, keeping what you've allowed it.
 
           **Linux** (x64 and arm64, glibc), as the user to run it as: `curl -fsSL https://github.com/${{ github.repository }}/releases/latest/download/install.sh | sh`. It runs Badger as a systemd user service, from `~/.badger`, and it updates itself from then on.
