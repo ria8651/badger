@@ -1,5 +1,5 @@
 import { mkdir, readFile, stat } from 'node:fs/promises'
-import { hostname } from 'node:os'
+import { homedir, hostname } from 'node:os'
 import { extname, isAbsolute, join } from 'node:path'
 import { renameSession } from '@anthropic-ai/claude-agent-sdk'
 import { within } from '../shared/folders.ts'
@@ -50,7 +50,6 @@ const MAX_FILE_BYTES = 20 * 1024 * 1024
 
 export interface RunnerOptions {
   /** Where new chats start by default. */
-  workspaceDir: string
   /** Where folderless chats run. */
   scratchDir: string
   /** For the PTY host's socket and log. */
@@ -174,7 +173,7 @@ export class Runner implements RunnerApi {
       protocol: RUNNER_PROTOCOL,
       hostname: hostname(),
       platform: process.platform,
-      workspaceDir: this.opts.workspaceDir,
+      workspaceDir: homedir(),
       scratchDir: this.opts.scratchDir,
     })
     this.machine = me.id
@@ -365,7 +364,7 @@ export class Runner implements RunnerApi {
   listFolders(used: [string, number][], added: [string, number][], hidden: string[]) {
     const all = new Map(used)
     // So a machine with no chats yet still offers somewhere to start.
-    if (!all.has(this.opts.workspaceDir)) all.set(this.opts.workspaceDir, 0)
+    if (!all.has(homedir())) all.set(homedir(), 0)
     all.delete(this.opts.scratchDir)
     return listFolders(all, new Map(added), new Set(hidden))
   }
@@ -379,7 +378,7 @@ export class Runner implements RunnerApi {
     const to = absolutePath(toPath)
     const inside = (path: string) => within(path, from)
     // What Badger itself runs from, and where it starts chats, would be gone from under it.
-    if ([process.cwd(), this.opts.workspaceDir, this.opts.scratchDir, this.opts.dataDir, projectsDir()].some(inside)) {
+    if ([process.cwd(), homedir(), this.opts.scratchDir, this.opts.dataDir, projectsDir()].some(inside)) {
       throw new BadRequest(`Badger keeps its own things in ${from}, so it can't move it`)
     }
     try {
@@ -447,9 +446,9 @@ export class Runner implements RunnerApi {
     return this.terminals.restartHost()
   }
 
-  /** Where the file browser starts: the user's home, which the workspace is usually in. */
+  /** Where the file browser starts: the user's home. */
   private home(): string {
-    return process.env.HOME || this.opts.workspaceDir
+    return homedir()
   }
 }
 

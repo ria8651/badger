@@ -3,10 +3,10 @@
  * elsewhere. It connects out to the hub, so it works from behind NAT, and
  * reconnects whenever the connection drops; Claude keeps working meanwhile.
  *
- *   pnpm remote --hub https://badger.example.com --token badger_… [--workspace ~/code]
+ *   pnpm remote --hub https://badger.example.com --token badger_…
  *
- * The token comes from Settings → Runners on the hub. BADGER_HUB, BADGER_TOKEN and
- * WORKSPACE_DIR work too.
+ * The token comes from Settings → Runners on the hub. BADGER_HUB and BADGER_TOKEN
+ * work too. New chats on it start in your home.
  */
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -31,7 +31,6 @@ const { values: args } = parseArgs({
   options: {
     hub: { type: 'string' },
     token: { type: 'string' },
-    workspace: { type: 'string' },
     data: { type: 'string' },
   },
 })
@@ -45,14 +44,13 @@ if (!hub || !token) {
 
 const url = new URL('/runner', hub)
 url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-const workspaceDir = resolve(args.workspace ?? process.env.WORKSPACE_DIR ?? homedir())
 const scratchDir = resolve(process.env.SCRATCH_DIR || join(homedir(), '.badger', 'scratch'))
 // Not a hub's DATA_DIR: this machine may run a hub of its own, with its own terminals.
 const dataDir = resolve(args.data ?? join(homedir(), '.badger', 'runner'))
 mkdirSync(dataDir, { recursive: true })
 prepareScratch(scratchDir)
 
-const runner = new Runner({ workspaceDir, scratchDir, dataDir, env: shellEnv(process.env) })
+const runner = new Runner({ scratchDir, dataDir, env: shellEnv(process.env) })
 let retries = 0
 let lastError = ''
 
@@ -121,5 +119,5 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   })
 }
 
-console.log(`Badger runner for ${hub}, workspace ${workspaceDir}`)
+console.log(`Badger runner for ${hub}`)
 connect()

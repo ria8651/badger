@@ -32,7 +32,6 @@ struct Started {
 #[derive(PartialEq, Clone)]
 struct Settings {
     port: u16,
-    workspace: String,
 }
 
 /// The port the app runs its own Badger on.
@@ -43,7 +42,7 @@ pub fn port(config: &Config) -> u16 {
 /// The app's own Badger's address, once it's answering: the one it started already, if that's still going with these
 /// settings, or a new one. `status` says what's happening meanwhile.
 pub fn local(app: &AppHandle, config: &Config, status: impl Fn(&str)) -> Result<Url, String> {
-    let with = Settings { port: port(config), workspace: node::workspace(config.workspace.as_deref()) };
+    let with = Settings { port: port(config) };
     let port = with.port;
     let url = Url::parse(&format!("http://localhost:{port}/")).expect("a valid url");
     let server = app.state::<Server>();
@@ -75,7 +74,6 @@ pub fn local(app: &AppHandle, config: &Config, status: impl Fn(&str)) -> Result<
                 ("PORT", port.to_string()),
                 ("HOST", "127.0.0.1".into()),
                 ("DATA_DIR", data.display().to_string()),
-                ("WORKSPACE_DIR", with.workspace.clone()),
             ];
             let child = node::spawn(app, "server/index.ts", &env, &log).map_err(|e| {
                 format!("Nothing answers on port {port}, and the app can't start its own Badger.\n\n{e}")

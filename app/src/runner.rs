@@ -31,7 +31,7 @@ struct Supervised {
 }
 
 /// Runs this Mac as a runner for `hub`, unless it already is with this token.
-pub fn ensure(app: &AppHandle, hub: &Url, token: &str, workspace: String) -> Result<(), String> {
+pub fn ensure(app: &AppHandle, hub: &Url, token: &str) -> Result<(), String> {
     let started_with = (hub.clone(), token.to_string());
     if app.state::<Runner>().0.lock().unwrap().as_ref().is_some_and(|s| s.started_with == started_with) {
         return Ok(());
@@ -39,7 +39,7 @@ pub fn ensure(app: &AppHandle, hub: &Url, token: &str, workspace: String) -> Res
     stop(app);
 
     let log = node::log_path(app, "runner.log")?;
-    let env = [("BADGER_HUB", hub.to_string()), ("BADGER_TOKEN", token.to_string()), ("WORKSPACE_DIR", workspace)];
+    let env = [("BADGER_HUB", hub.to_string()), ("BADGER_TOKEN", token.to_string())];
     let spawn = {
         let app = app.clone();
         move || node::spawn(&app, "server/remote.ts", &env, &log)

@@ -652,9 +652,6 @@ function Runners() {
                               }
                             >
                               <p class="text-ui text-fg">Run this in a Badger checkout on the other machine.</p>
-                              <p class="mt-0.5 text-xs text-fg-3">
-                                Add <code class="font-mono text-meta text-fg-2">--workspace ~/code</code> to choose where its new chats start.
-                              </p>
                               <div class="mt-2.5 flex items-start gap-2 rounded-lg bg-surface py-1.5 pr-1.5 pl-3">
                                 <code ref={box} class="min-w-0 flex-1 py-1 font-mono text-xs leading-relaxed break-all text-fg select-all">
                                   {command(s().token)}

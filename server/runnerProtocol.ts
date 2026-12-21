@@ -60,7 +60,7 @@ export interface RunnerHello {
   hostname: string
   /** Node's process.platform, e.g. darwin or linux. */
   platform: string
-  /** Where new chats start on it by default. */
+  /** Where new chats start on it by default: its home. */
   workspaceDir: string
   /** Where its folderless chats run. */
   scratchDir: string

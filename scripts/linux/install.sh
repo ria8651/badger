@@ -122,8 +122,6 @@ if [ ! -f "$ENV_FILE" ]; then
 # like an auth proxy, is in front of it (see Security in the README).
 HOST=${host:-127.0.0.1}
 PORT=${port:-3001}
-# The folder new chats are offered, if not your home.
-#WORKSPACE_DIR=
 # Claude's login: an API key, or leave it unset to use the one from running \`claude\` in a Badger terminal.
 #ANTHROPIC_API_KEY=
 EOF

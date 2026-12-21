@@ -89,7 +89,7 @@ export interface Machine {
   /** Its host's name and OS (Node's process.platform), as its runner last said. */
   hostname?: string
   platform?: string
-  /** Where new chats start on it by default. Known once it has connected. */
+  /** Where new chats start on it by default: its home. Known once it has connected. */
   workspaceDir?: string
   /** Where its folderless chats run. */
   scratchDir?: string

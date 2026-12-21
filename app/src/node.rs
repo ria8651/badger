@@ -126,11 +126,3 @@ fn read_login_env() -> Option<HashMap<String, String>> {
         .collect();
     env.contains_key("PATH").then_some(env)
 }
-
-/// The folder new chats are offered: the one configured, or your home.
-pub fn workspace(configured: Option<&Path>) -> String {
-    configured
-        .map(|p| p.display().to_string())
-        .or_else(|| login_env().get("HOME").cloned())
-        .unwrap_or_else(|| "/".into())
-}

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Starts Badger from a Linux build (scripts/build-linux.mjs) on the Node it carries:
 #
-#   badger                 the server, set up by the environment (PORT, HOST, WORKSPACE_DIR, DATA_DIR…)
+#   badger                 the server, set up by the environment (PORT, HOST, DATA_DIR…)
 #   badger remote …        a runner for a hub elsewhere (see the README), instead
 #
 # The build's own bin goes at the end of PATH, so Claude and the terminals have its `node` and `claude` when the

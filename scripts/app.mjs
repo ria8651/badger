@@ -52,8 +52,8 @@ switch (command) {
   case 'serve': {
     const port = Number(option('--port', 3101))
     const data = '/tmp/badger-dev'
-    for (const dir of ['data', 'scratch', 'workspace']) mkdirSync(join(data, dir), { recursive: true })
-    const env = { PORT: String(port), DATA_DIR: join(data, 'data'), SCRATCH_DIR: join(data, 'scratch'), WORKSPACE_DIR: join(data, 'workspace') }
+    for (const dir of ['data', 'scratch']) mkdirSync(join(data, dir), { recursive: true })
+    const env = { PORT: String(port), DATA_DIR: join(data, 'data'), SCRATCH_DIR: join(data, 'scratch') }
     if (!args.includes('--real')) env.BADGER_FAKE_CLAUDE = '1'
     run('pnpm', ['exec', 'concurrently', '-k', '-n', 'server,web', 'tsx server/index.ts', `vite --port ${port + 2001} --strictPort`], env)
     break

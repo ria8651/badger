@@ -3,7 +3,6 @@
 
 use std::{
     fs,
-    path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -19,8 +18,6 @@ pub struct Config {
     pub open: Option<String>,
     /// The port the app runs its own Badger on. Defaults to 3001; if something else has it, the app says so.
     pub port: Option<u16>,
-    /// The folder new chats are offered when the app starts a server or runner. Defaults to your home.
-    pub workspace: Option<PathBuf>,
     /// Where the traffic lights go, as the page last said (window::place_traffic_lights).
     pub traffic_lights: Option<TrafficLights>,
     /// The one hub the app used to keep, `connection: "hub"` when it was open: moved into `hubs` when read.

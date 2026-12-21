@@ -102,7 +102,7 @@ fn apply_runner(app: &AppHandle, config: &Config) -> Result<(), String> {
     match config.open_hub() {
         Some((Hub { runner: true, .. }, hub)) => {
             let token = config::token(&hub).ok_or_else(|| format!("There's no runner token for {hub} yet."))?;
-            runner::ensure(app, &hub, &token, node::workspace(config.workspace.as_deref()))
+            runner::ensure(app, &hub, &token)
                 .map_err(|e| format!("Couldn't run chats on this Mac: {e}"))
         }
         _ => Ok(runner::stop(app)),

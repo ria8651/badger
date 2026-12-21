@@ -1,4 +1,3 @@
-import { mkdirSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -51,8 +50,6 @@ const RUNNER_PING_MS = 30 * 1000
 
 const PORT = Number(process.env.PORT ?? 3001)
 const HOST = process.env.HOST ?? '127.0.0.1'
-// The folder offered for new chats: your home unless told otherwise, as for a runner (server/remote.ts).
-const WORKSPACE_DIR = resolve(process.env.WORKSPACE_DIR || homedir())
 const DIST = join(REPO, 'dist')
 const sourceMaps = new SourceMaps(DIST)
 const DATA_DIR = resolve(REPO, process.env.DATA_DIR ?? 'data')
@@ -61,7 +58,6 @@ const SCRATCH_DIR = resolve(process.env.SCRATCH_DIR || join(homedir(), '.badger'
 // Bound to loopback, requests are checked to be for a local name too (see sameOrigin).
 const CHECK_HOST = isLoopback(HOST)
 
-mkdirSync(WORKSPACE_DIR, { recursive: true })
 prepareScratch(SCRATCH_DIR)
 
 // ── The hub's parts, and what each tells the browsers ──
@@ -145,7 +141,7 @@ const PREVIEW_HOSTS = { ownPort: PORT, localOnly: CHECK_HOST }
 
 const api = httpHandler(
   [
-    ...apiRoutes({ board, transcripts, machines, quickActions, chats, cardsChanged, listChanged, config: { defaultCwd: WORKSPACE_DIR, scratchCwd: SCRATCH_DIR, port: PORT, version: updater.version } }),
+    ...apiRoutes({ board, transcripts, machines, quickActions, chats, cardsChanged, listChanged, config: { defaultCwd: homedir(), scratchCwd: SCRATCH_DIR, port: PORT, version: updater.version } }),
     ...chats.routes(),
     ...terminals.routes(),
     ...updater.routes(),
@@ -198,7 +194,7 @@ server.on('upgrade', (req, socket, head) => {
 
 // ── The hub's own machine: a runner in this process, over an in-memory link ──
 
-const runner = new Runner({ workspaceDir: WORKSPACE_DIR, scratchDir: SCRATCH_DIR, dataDir: DATA_DIR, env: startEnv })
+const runner = new Runner({ scratchDir: SCRATCH_DIR, dataDir: DATA_DIR, env: startEnv })
 const [hubEnd, runnerEnd] = memoryLinks()
 // Before the hub's runner connects, so its first chat list has them.
 placement.importOlderChats(join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects'))
@@ -210,7 +206,7 @@ server.listen(PORT, HOST, () => {
     actor: 'system',
     data: { version: analytics.version, node: process.version, platform: process.platform, arch: process.arch, runnerProtocol: RUNNER_PROTOCOL },
   })
-  console.log(`badger server on http://${HOST}:${PORT} (workspace ${WORKSPACE_DIR})`)
+  console.log(`badger server on http://${HOST}:${PORT}`)
   updater.start()
 })
 
