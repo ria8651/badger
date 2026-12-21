@@ -1,5 +1,6 @@
-import { spawn } from 'node:child_process'
-import { closeSync, existsSync, openSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
+import { closeSync, existsSync, openSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { connect, type Socket } from 'node:net'
 import { join } from 'node:path'
@@ -12,6 +13,39 @@ import { signal } from './proc.ts'
 import { PTY_HOST_VERSION, PTY_WIRE, type CreateSpec, type HostCommand, type HostEvent, type PtyHostApi } from './ptyProtocol.ts'
 
 const HOST_SCRIPT = fileURLToPath(new URL('./ptyHost.ts', import.meta.url))
+
+/**
+ * macOS, on the Node bundled in Badger.app: start the host with launchd (see spawnLaunchd). On another Node, as with
+ * `pnpm dev`, launchd would make that Node responsible for it, which isn't in Developer Tools as the terminal app
+ * running it may be, and Linux and Windows don't check new binaries this way.
+ */
+const launchdHost = () => process.platform === 'darwin' && process.execPath.includes('.app/Contents/')
+
+/** The pid of a launchd job's running process, if it's loaded and running. */
+function launchdPid(service: string): number | undefined {
+  try {
+    const print = execFileSync('launchctl', ['print', service], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    return Number(/^\s*pid = (\d+)/m.exec(print)?.[1]) || undefined
+  } catch {
+    return undefined
+  }
+}
+
+const xmlEscape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+type PlistValue = string | boolean | PlistValue[] | { [key: string]: PlistValue }
+
+function plistValue(v: PlistValue): string {
+  if (typeof v === 'boolean') return v ? '<true/>' : '<false/>'
+  if (typeof v === 'string') return `<string>${xmlEscape(v)}</string>`
+  if (Array.isArray(v)) return `<array>${v.map(plistValue).join('')}</array>`
+  return `<dict>${Object.entries(v)
+    .map(([k, x]) => `<key>${xmlEscape(k)}</key>${plistValue(x)}`)
+    .join('')}</dict>`
+}
+
+const plistXml = (v: PlistValue) =>
+  `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">${plistValue(v)}</plist>\n`
 
 export type TerminalEvent = { type: 'terminals'; terminals: TerminalInfo[] } | { type: 'output'; id: string; data: string }
 
@@ -267,6 +301,7 @@ export class Terminals {
   }
 
   private spawnHost(): void {
+    if (launchdHost() && this.spawnLaunchd()) return
     const log = openSync(join(this.dataDir, 'pty-host.log'), 'a')
     // Detached into its own session so it survives this server, and Ctrl-C in the terminal that ran it.
     const child = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), HOST_SCRIPT, this.socketPath], {
@@ -278,6 +313,71 @@ export class Terminals {
     this.hostPid = child.pid
     child.unref()
     closeSync(log)
+  }
+
+  /**
+   * Starts the host as a launchd job of its own, so macOS holds Badger.app, whose Node runs it, responsible for it,
+   * rather than the Badger that started it. A detached child stops counting as Badger.app once that Badger quits, and
+   * then every new binary a terminal runs gets checked by Gatekeeper, slowing builds and tests, even with Badger in
+   * Developer Tools. False when launchd won't take it, e.g. with no one logged in at the screen.
+   */
+  private spawnLaunchd(): boolean {
+    const label = `com.ria8651.badger.pty-host.${createHash('sha256').update(this.dataDir).digest('hex').slice(0, 12)}`
+    const service = `gui/${process.getuid!()}/${label}`
+    // A job whose host still runs (its socket deleted, or this server out of files) is left alone, terminals and all.
+    if (launchdPid(service)) {
+      console.error(`The PTY host's launchd job ${label} is running but not answering on ${this.socketPath}`)
+      return true
+    }
+    // One left by a host that exited is removed, to start afresh.
+    try {
+      execFileSync('launchctl', ['bootout', service], { stdio: 'ignore' })
+    } catch {}
+    // The environment goes in a file only this user can read, which the host deletes once read, not in the plist.
+    const envFile = join(this.dataDir, `pty-host-env-${randomUUID()}.json`)
+    writeFileSync(envFile, JSON.stringify(this.env), { mode: 0o600, flag: 'wx' })
+    const log = join(this.dataDir, 'pty-host.log')
+    const plist = join(this.dataDir, 'pty-host.plist')
+    writeFileSync(
+      plist,
+      plistXml({
+        Label: label,
+        ProgramArguments: [process.execPath, '--import', import.meta.resolve('tsx'), HOST_SCRIPT, this.socketPath, envFile],
+        WorkingDirectory: homedir(),
+        StandardOutPath: log,
+        StandardErrorPath: log,
+        RunAtLoad: true,
+        KeepAlive: false,
+        // Terminals run builds: not throttled as a background job's would be.
+        ProcessType: 'Interactive',
+        // Each terminal is in a session of its own, but don't let launchd take them with the host regardless.
+        AbandonProcessGroup: true,
+      }),
+    )
+    let failed: unknown
+    // Bootout can return before the job is gone, and bootstrap fails until it is.
+    for (let i = 0; i < 3; i++) {
+      try {
+        execFileSync('launchctl', ['bootstrap', `gui/${process.getuid!()}`, plist], { stdio: 'pipe' })
+        failed = undefined
+        break
+      } catch (err) {
+        failed = err
+        execFileSync('sleep', ['0.2'])
+      }
+    }
+    if (failed) {
+      rmSync(envFile, { force: true })
+      console.error('Starting the PTY host with launchd failed, so it’s started directly:', message(failed))
+      return false
+    }
+    // Until it says hello, so one that never does can still be killed.
+    this.hostPid = undefined
+    for (let i = 0; !this.hostPid && i < 10; i++) {
+      this.hostPid = launchdPid(service)
+      if (!this.hostPid) execFileSync('sleep', ['0.05'])
+    }
+    return true
   }
 
   /** Resolves once the host has said hello, so the terminal list is filled in. */

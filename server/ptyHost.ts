@@ -1,15 +1,18 @@
 /**
  * Owns every terminal's PTY in a process of its own, so shells and dev servers
- * survive Badger server restarts. server/terminals.ts starts it detached and
- * talks to it over a unix socket; it exits once it has neither terminals nor a
+ * survive Badger server restarts. server/terminals.ts starts it, detached or as
+ * a launchd job, and talks to it over a unix socket; it exits once it has neither terminals nor a
  * server connected. A headless xterm per terminal tracks the screen, so a
  * viewer that (re)attaches gets an exact repaint and Claude can read the
  * output as plain text.
  *
- * Usage: node --import tsx server/ptyHost.ts <socket path>
+ * Usage: node --import tsx server/ptyHost.ts <socket path> [<env file>]
+ *
+ * An env file is JSON that replaces this process's environment, and so every
+ * terminal's. It is deleted once read.
  */
 import { randomBytes } from 'node:crypto'
-import { chmodSync, existsSync, statSync, unlinkSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, statSync, unlinkSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { basename } from 'node:path'
 import headless from '@xterm/headless'
@@ -27,6 +30,14 @@ const { SerializeAddon } = serialize
 type Screen = InstanceType<typeof Terminal>
 
 const SOCKET = process.argv[2]
+const ENV_FILE = process.argv[3]
+if (ENV_FILE) {
+  // launchd starts it with an environment of its own (and XPC_* added); the server's replaces it.
+  const env = JSON.parse(readFileSync(ENV_FILE, 'utf8')) as Record<string, string>
+  unlinkSync(ENV_FILE)
+  for (const k of Object.keys(process.env)) delete process.env[k]
+  Object.assign(process.env, env)
+}
 const SCROLLBACK = 5000
 /** How long a stopped process gets after SIGHUP/SIGTERM before SIGKILL. */
 const KILL_GRACE_MS = 3000
