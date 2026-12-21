@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1 — 2026-12-21
+
+### Improved
+
+- You can pick Opus 5.6 and Sonnet 5.6 for a chat.
+
 ## 0.7.0 — 2026-12-21
 
 ### New
