@@ -1,11 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-21
+
+### New
+
+- **What's new.** Clicking Update shows what's changed before you restart, and Settings has the full history.
+
+## 0.6.0 — 2026-12-21
 
 ### New
 
 - **Open in your editor.** Open a chat's folder, or a file it touched, in your editor. In a browser on the hub's own machine, you can also show it in Finder.
-- **What's new.** Clicking Update shows what's changed before you restart, and Settings has the full history.
 
 ### Improved
 
