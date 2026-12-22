@@ -6,6 +6,7 @@ const COMMANDS: &[&str] = &[
     "place_traffic_lights",
     "update_ready",
     "update_info",
+    "check_for_update",
     "restart_for_update",
     "ask_to_update",
     "connections",

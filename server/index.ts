@@ -141,7 +141,7 @@ const PREVIEW_HOSTS = { ownPort: PORT, localOnly: CHECK_HOST }
 
 const api = httpHandler(
   [
-    ...apiRoutes({ board, transcripts, machines, quickActions, chats, cardsChanged, listChanged, config: { defaultCwd: homedir(), scratchCwd: SCRATCH_DIR, port: PORT, version: updater.version } }),
+    ...apiRoutes({ board, transcripts, machines, quickActions, chats, cardsChanged, listChanged, config: { defaultCwd: homedir(), scratchCwd: SCRATCH_DIR, port: PORT, version: updater.version, updates: updater.enabled } }),
     ...chats.routes(),
     ...terminals.routes(),
     ...updater.routes(),

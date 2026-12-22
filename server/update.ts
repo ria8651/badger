@@ -68,6 +68,11 @@ export class Updater {
     this.install = installedAt(this.self, this.version)
   }
 
+  /** Whether this Badger updates itself: a Linux install run by systemd. */
+  get enabled(): boolean {
+    return Boolean(this.install)
+  }
+
   /** The update waiting for a restart, if there's one. */
   get pending(): Pending | undefined {
     return this.ready && { version: this.ready.version, notes: this.ready.notes }
@@ -93,7 +98,23 @@ export class Updater {
   }
 
   routes(): Route[] {
-    return [['POST', '/api/update', () => (this.restart() ? [202, null] : [409, { error: 'There’s no update waiting' }])]]
+    return [
+      ['POST', '/api/update', () => (this.restart() ? [202, null] : [409, { error: 'There’s no update waiting' }])],
+      // Settings' Check for Updates: checks now, and says what's waiting, if anything, found now or before.
+      [
+        'POST',
+        '/api/update/check',
+        async () => {
+          if (!this.install) return [409, { error: 'This Badger doesn’t update itself' }]
+          try {
+            await this.check()
+          } catch (err) {
+            return [502, { error: err instanceof Error ? err.message : String(err) }]
+          }
+          return [200, { pending: this.pending ?? null }]
+        },
+      ],
+    ]
   }
 
   /**

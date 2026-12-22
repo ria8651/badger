@@ -15,6 +15,7 @@
     "allow-place-traffic-lights",
     "allow-update-ready",
     "allow-update-info",
+    "allow-check-for-update",
     "allow-restart-for-update",
     "allow-ask-to-update"
   ]

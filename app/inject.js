@@ -22,6 +22,8 @@
     placeTrafficLights: (left, middle) => invoke('place_traffic_lights', { left, middle }),
     updateReady: () => invoke('update_ready'),
     updateInfo: () => invoke('update_info'),
+    // Not through invoke, which swallows errors: the page says why a check failed.
+    checkForUpdate: () => window.__TAURI_INTERNALS__.invoke('check_for_update'),
     restartToUpdate: (asked) => invoke('restart_for_update', { asked: Boolean(asked) }),
     onUpdateReady: (listener) => (updateListener = listener),
     onFrameFailed: (listener) => (frameListeners.add(listener), () => frameListeners.delete(listener)),

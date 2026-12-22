@@ -182,6 +182,18 @@ pub fn update_ready(app: AppHandle) -> Option<String> {
     version(&app)
 }
 
+/// Settings' Check for Updates: looks now, and gives the version waiting, if one is, found now or before. The page says
+/// what it found, so unlike the menu's check there's no dialog. Async, so the check doesn't hold up the main thread.
+#[tauri::command]
+pub async fn check_for_update(app: AppHandle) -> Result<Option<String>, String> {
+    if app.package_info().version.to_string() == UNRELEASED {
+        return Err("This Badger wasn't built for a release, so it doesn't update.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || check(&app).map(|_| version(&app)).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// The update waiting, for the page to show before restarting into it: its version, this one, the changelog it was
 /// released with (latest.json's notes), and whether restarting would stop chats. Async, so asking the app's Badger
 /// about its chats doesn't hold up the main thread.

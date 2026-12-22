@@ -36,7 +36,7 @@ export interface ApiDeps {
   cardsChanged: () => void
   listChanged: () => void
   /** What the page needs to know about this hub. */
-  config: { defaultCwd: string; scratchCwd: string; port: number; version: string }
+  config: { defaultCwd: string; scratchCwd: string; port: number; version: string; updates: boolean }
 }
 
 /** The REST API, but for chats' and terminals' own routes, which their modules have. */

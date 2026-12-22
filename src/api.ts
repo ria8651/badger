@@ -44,8 +44,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 const get = <T>(path: string) => request<T>('GET', path)
 
 /** `version` is the release's (package.json's), 0.0.0 outside one. */
+/** `updates`: the hub updates itself (a Linux install, server/update.ts), so it can be asked to check now. */
 /** `local`: this browser is on the hub's own machine, so it can show the hub's folders in its file manager. */
-export type Config = { defaultCwd: string; scratchCwd: string; port: number; version: string; local: boolean }
+export type Config = { defaultCwd: string; scratchCwd: string; port: number; version: string; updates?: boolean; local: boolean }
 
 type CardPatch = Partial<Pick<Card, 'title' | 'description' | 'status' | 'position' | 'parentId'>>
 
@@ -55,6 +56,8 @@ export const api = {
   reveal: (path: string) => request<void>('POST', '/api/reveal', { path }),
   /** Restarts the hub into the update it's downloaded (server/update.ts). */
   restartToUpdate: () => request<void>('POST', '/api/update'),
+  /** Has the hub look for an update now; says what's waiting, found now or before. */
+  checkForUpdate: () => request<{ pending: { version: string; notes?: string } | null }>('POST', '/api/update/check'),
   sessions: () => get<SessionSummary[]>('/api/sessions'),
   /** A page of archived chats: in a project, or on no card, and matching a search, if asked. */
   archivedSessions: (opts: { project?: number | 'none'; q?: string; limit: number; after?: string }) =>
