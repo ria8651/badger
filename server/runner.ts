@@ -11,7 +11,7 @@ import { checkoutFiles, findFiles, listCommands } from './completions.ts'
 import { BadRequest, absolutePath, badRequest } from './errors.ts'
 import { folderSize, forgetSize, listDir, listFolders } from './folders.ts'
 import { MERGE_TOOL, mergeTool } from './merge.ts'
-import { checkMove, moveFolder } from './moveFolder.ts'
+import { checkMove, moveChat, moveFolder } from './moveFolder.ts'
 import { OpError, forwarded, mcpServer, toolName, type Op } from './ops.ts'
 import { Later, Peer, remote, type Link, type Remote } from './peer.ts'
 import { bridgeOps, openPreviewOp, previewInstructions } from './previewTools.ts'
@@ -401,6 +401,21 @@ export class Runner implements RunnerApi {
     await this.sync.flush(...stamped)
     forgetSize(from)
     return done
+  }
+
+  async moveChat(sessionId: string, toPath: string): Promise<void> {
+    const to = absolutePath(toPath)
+    if (this.manager.get(sessionId)?.working) throw new BadRequest('This chat is working. Wait for it to finish, or stop it, first.')
+    // Idle, it starts again from its transcript, in the new place.
+    const live = this.manager.get(sessionId)
+    if (live) {
+      live.close()
+      await live.ended
+    }
+    if (this.manager.get(sessionId)) throw new BadRequest('This chat started again just now. Try again once it has finished.')
+    await moveChat(sessionId, to).catch(badRequest)
+    // So the hub has where it is now before it answers, and shows it there.
+    await this.sync.flush(sessionId)
   }
 
   listDir(path: string | undefined, hidden: boolean) {

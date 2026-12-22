@@ -8,6 +8,7 @@ import type { Ws } from '../terminals.ts'
 import { BasePicker, baseChanged, howText } from './BasePicker.tsx'
 import { BranchPicker } from './BranchPicker.tsx'
 import { FileChat } from './FileChat.tsx'
+import { MoveChatDialog } from './MoveChatDialog.tsx'
 import { OpenIn } from './OpenIn.tsx'
 import { RenameChat } from './RenameChat.tsx'
 import { TerminalButton } from './Terminals.tsx'
@@ -106,6 +107,7 @@ export function ChatHeader(props: {
   joined?: boolean
 }) {
   const [busy, setBusy] = createSignal<'push' | 'pull'>()
+  const [moving, setMoving] = createSignal(false)
   const card = () => props.session && cardOf(props.session.id)
   const folder = () => {
     const dir = props.cwd
@@ -262,8 +264,27 @@ export function ChatHeader(props: {
           </>
         )}
       </Show>
-      {/* With a branch beside it, the next to go. */}
-      <span title={props.cwd} class={`shrink-0 text-fg-2 ${props.git ? 'hidden @2xl:block' : ''}`}>{folder()}</span>
+      {/* With a branch beside it, the next to go. A chat that has run can be moved to another folder from here. */}
+      <Show
+        when={props.session && !props.session.unstarted && props.cwd}
+        fallback={<span title={props.cwd} class={`shrink-0 text-fg-2 ${props.git ? 'hidden @2xl:block' : ''}`}>{folder()}</span>}
+      >
+        {(dir) => (
+          <>
+            <button
+              type="button"
+              onClick={() => setMoving(true)}
+              title={`${dir()}\nMove this chat to another folder`}
+              class={`${button} -mx-2 shrink-0 text-fg-2 ${props.git ? 'hidden @2xl:flex' : ''}`}
+            >
+              {folder()}
+            </button>
+            <Show when={moving()}>
+              <MoveChatDialog sessionId={props.sessionId} machine={props.machine} cwd={dir()} onClose={() => setMoving(false)} />
+            </Show>
+          </>
+        )}
+      </Show>
       {/* Where its branch goes, while it's read for the first time. */}
       <Show when={props.firstRead}>
         <span class="h-2 w-16 shrink-0 animate-pulse rounded-full bg-fg-3/15" />

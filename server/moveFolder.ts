@@ -106,3 +106,15 @@ async function repairWorktrees(dir: string, from: string, to: string): Promise<n
   const movedHere = linked.flatMap((p) => (within(p, from) ? [moved(p, from, to)] : []))
   return git(dir, 'worktree', 'repair', ...movedHere).then(() => linked.length, () => 0)
 }
+
+/**
+ * Points one chat at another folder, e.g. one started in the wrong place: its
+ * transcript is stamped as moveFolder stamps a moved folder's chats, and
+ * nothing on disk moves. Whether it's working is the caller's to check first.
+ */
+export async function moveChat(id: string, to: string): Promise<void> {
+  if (!statSync(to, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`${to} isn't a folder`)
+  const path = await transcriptPath(id)
+  if (!path) throw new Error("This chat hasn't been saved yet, so it can't be moved")
+  await appendFile(path, `${JSON.stringify({ type: 'relocated', sessionId: id, relocatedCwd: to })}\n`)
+}

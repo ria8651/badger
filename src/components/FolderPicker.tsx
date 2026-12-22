@@ -33,6 +33,8 @@ export function FolderPicker(props: {
   /** What a new worktree will be called; Claude names it otherwise. */
   worktreeName?: string
   onPick: (cwd: string, worktree: boolean, machine: string) => void
+  /** For moving a chat that has run: only folders there now, on this runner, so no other runner and no new worktree. */
+  existing?: boolean
 }) {
   // Tagged with the runner they came from, so another's don't show while the new one's load; and never
   // rejected, since a runner that's offline or unreachable is ordinary here.
@@ -143,7 +145,7 @@ export function FolderPicker(props: {
   return (
     <div class="mt-5 w-full space-y-2 text-left">
       {/* Also with just the hub's own, if the one picked has gone offline or been removed, so there's a way off it. */}
-      <Show when={severalMachines() || (machines().length && !machineOf(props.machine)?.online)}>
+      <Show when={!props.existing && (severalMachines() || (machines().length && !machineOf(props.machine)?.online))}>
         <div class="flex flex-wrap items-center gap-1.5 pb-1" role="group" aria-label="Runner">
           <For each={machines()}>
             {(m) => (
@@ -288,17 +290,19 @@ export function FolderPicker(props: {
                       </Show>
                     )}
                   </For>
-                  <Row
-                    indent
-                    selected={props.worktree && holder() === folder}
-                    onClick={() => pick(checkouts()[0]?.path ?? folder.path, true)}
-                  >
-                    <Plus class="size-3.5 shrink-0 text-fg-3" />
-                    <span class="text-xs text-fg-2">New worktree</span>
-                    <span class="min-w-0 flex-1 truncate font-mono text-meta text-fg-3">
-                      {props.worktreeName ?? 'named by Claude'}
-                    </span>
-                  </Row>
+                  <Show when={!props.existing}>
+                    <Row
+                      indent
+                      selected={props.worktree && holder() === folder}
+                      onClick={() => pick(checkouts()[0]?.path ?? folder.path, true)}
+                    >
+                      <Plus class="size-3.5 shrink-0 text-fg-3" />
+                      <span class="text-xs text-fg-2">New worktree</span>
+                      <span class="min-w-0 flex-1 truncate font-mono text-meta text-fg-3">
+                        {props.worktreeName ?? 'named by Claude'}
+                      </span>
+                    </Row>
+                  </Show>
                 </>
               )}
             </Show>

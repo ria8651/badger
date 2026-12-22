@@ -189,14 +189,28 @@ export class ChatMeta {
     this.db.sql.prepare('UPDATE forks SET worktree = NULL WHERE session_id = ?').run(sessionId)
   }
 
-  /** What a fork that moved is told about it, until Claude has been. */
+  /** What a fork that moved, or a chat moved to another folder, is told about it, until Claude has been. */
   forkNote(sessionId: string): string | undefined {
+    const moved = this.db.sql.prepare('SELECT note FROM move_notes WHERE session_id = ?').get(sessionId) as { note: string } | undefined
+    if (moved) return moved.note
     const row = this.db.sql.prepare('SELECT note FROM forks WHERE session_id = ?').get(sessionId) as { note: string | null } | undefined
     return row?.note ?? undefined
   }
 
   forkNoteSeen(sessionId: string): void {
-    this.db.sql.prepare('UPDATE forks SET note = NULL WHERE session_id = ?').run(sessionId)
+    this.db.transaction(() => {
+      this.db.sql.prepare('UPDATE forks SET note = NULL WHERE session_id = ?').run(sessionId)
+      this.db.sql.prepare('DELETE FROM move_notes WHERE session_id = ?').run(sessionId)
+    })
+  }
+
+  /** What a chat moved to another folder is told about it: this, rather than any note it had waiting. None clears it. */
+  setMoveNote(sessionId: string, note: string | undefined): void {
+    this.db.transaction(() => {
+      this.db.sql.prepare('UPDATE forks SET note = NULL WHERE session_id = ?').run(sessionId)
+      if (note) this.db.sql.prepare('INSERT OR REPLACE INTO move_notes (session_id, note) VALUES (?, ?)').run(sessionId, note)
+      else this.db.sql.prepare('DELETE FROM move_notes WHERE session_id = ?').run(sessionId)
+    })
   }
 
   /** A folder on a machine moved: drafts set to start in or inside it, and forks yet to, start where it is now. */

@@ -88,7 +88,7 @@ export function Attachments(props: {
           {(move) => (
             <button
               type="button"
-              title={`Forked from ${place(move().from)}`}
+              title={`${move().moved ? 'Moved' : 'Forked'} from ${place(move().from)}`}
               class={`${chip} max-w-72 gap-1.5 px-2.5 ${open() === 'move' ? 'border-fg-3 text-fg-2' : 'border-edge text-fg-3 hover:text-fg-2'}`}
               onClick={() => setOpen(open() === 'move' ? undefined : 'move')}
             >
@@ -205,7 +205,7 @@ export function Attachments(props: {
       <Show when={open() === 'move' && props.move}>
         {(move) => (
           <div class="mt-2 rounded-lg border border-edge px-3 py-2.5 text-ui text-fg-2">
-            Forked from a chat in <span class="font-mono text-xs">{place(move().from)}</span>, and now in{' '}
+            {move().moved ? 'Moved from' : 'Forked from a chat in'} <span class="font-mono text-xs">{place(move().from)}</span>, and now in{' '}
             <span class="font-mono text-xs">{place(move().to)}</span>. Claude was told that paths from before may not be here.
           </div>
         )}

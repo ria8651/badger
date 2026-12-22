@@ -4,7 +4,7 @@ import { commentsMessage, splitComments } from '../../shared/comments.ts'
 import { chatMatches, searchWords } from '../../shared/chatSearch.ts'
 import { projectOf } from '../../shared/cardTree.ts'
 import { folderLabelOf, within } from '../../shared/folders.ts'
-import { SIDE_NOTE, renderMoveNote } from '../../shared/forkNote.ts'
+import { SIDE_NOTE, renderMoveNote, splitMoveNote } from '../../shared/forkNote.ts'
 import {
   LOCAL_MACHINE,
   NO_ATTACHMENTS,
@@ -721,6 +721,33 @@ export class Chats {
   }
 
   /**
+   * Points a chat at another folder on its machine, e.g. one started in the wrong place. Nothing on disk moves, so
+   * Claude is told on its next turn, as a fork that moved is. Moved again before then, it's told from where it was first.
+   */
+  async move(id: string, body: { cwd?: unknown }): Promise<void> {
+    const { meta, machines, placement } = this.d
+    if (typeof body.cwd !== 'string') throw new BadRequest('cwd is required')
+    const to = absolutePath(body.cwd)
+    if (meta.parentOf(id)) throw new BadRequest('This chat runs in the folder of the chat that started it')
+    const machine = placement.machineOf(id)
+    const from = machines.live(id)?.cwd ?? (await this.infoNow(id))?.cwd
+    if (!machine || !from) throw new BadRequest("This chat hasn't been saved yet, so it can't be moved")
+    if (from === to) throw new BadRequest("That's where it is already")
+    const runner = machines.require(machine)
+    if ((await runner.remote.inaccessible([to])).length) throw new BadRequest(`${to} isn't a folder Badger can open`)
+    await runner.remote.moveChat(id, to)
+    const waiting = splitMoveNote(meta.forkNote(id) ?? '').move
+    const first = waiting?.from ?? { machine: machines.name(machine), cwd: from }
+    const back = !waiting?.to.worktree && first.machine === machines.name(machine) && first.cwd === to
+    meta.setMoveNote(id, back ? undefined : renderMoveNote({ from: first, to: { machine: machines.name(machine), cwd: to }, moved: waiting ? waiting.moved : true }))
+    this.d.analytics.event('chat.move', { actor: UI, sessionId: id })
+    this.soonListChanged()
+    // Its transcript says where it is now, but if it had a process it may not have been sent again.
+    if (this.d.viewers.of(id).length) this.stale.add(id)
+    this.resendStale()
+  }
+
+  /**
    * Starts a side chat (/btw): a fork of the chat in its own folder, on its
    * own machine, kept under it rather than on its card or in the sidebar.
    * What Claude was sent stays the same, so the side chat's first turn reads
@@ -895,6 +922,7 @@ export class Chats {
         },
       ],
       ['POST', path('fork'), async ({ params: [id], json }) => [201, await this.fork(id, await json())]],
+      ['POST', path('move'), async ({ params: [id], json }) => (await this.move(id, await json()), [204, null])],
       ['POST', '/api/reviews', async ({ json }) => [200, await this.review(await json())]],
       ['POST', path('btw'), async ({ params: [id], json }) => [201, await this.btw(id, await json())]],
       ['POST', path('archive'), ({ params: [id] }) => (meta.setArchived(id, true, UI), [204, null])],

@@ -108,6 +108,8 @@ export const api = {
   hideFolder: (path: string, machine?: string) => request<void>('DELETE', `/api/folders?${on(machine, { path })}`),
   /** Moves or renames a folder, or catches its chats up with it moved by hand already. */
   moveFolder: (from: string, to: string, machine?: string) => request<MovedFolder>('POST', '/api/folders/move', { from, to, machine }),
+  /** Points a chat at another folder on its runner; nothing on disk moves. */
+  moveChat: (sessionId: string, cwd: string) => request<void>('POST', `/api/sessions/${sessionId}/move`, { cwd }),
   folderSize: (path: string, machine?: string) => get<{ bytes: number }>(`/api/folders/size?${on(machine, { path })}`),
   listDir: (path: string | undefined, hidden: boolean, machine?: string) =>
     get<Listing>(`/api/fs?${on(machine, { ...(path ? { path } : {}), ...(hidden ? { hidden: '1' } : {}) })}`),

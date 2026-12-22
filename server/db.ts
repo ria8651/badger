@@ -286,6 +286,11 @@ const MIGRATIONS = [
      WHERE latest = 1 AND typeof(cwd) = 'text' AND cwd <> ''
    ) AS moved
    WHERE moved.session_id = transcript_summaries.session_id;`,
+  // What a chat moved to another folder is told about it, until Claude has been (as forks.note is for a fork).
+  `CREATE TABLE move_notes (
+     session_id TEXT PRIMARY KEY,
+     note TEXT NOT NULL
+   );`,
 ]
 
 /** Who made a change. There are no users yet, so for now it's where the change came from. */
