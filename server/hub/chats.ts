@@ -735,15 +735,26 @@ export class Chats {
     if (from === to) throw new BadRequest("That's where it is already")
     const runner = machines.require(machine)
     if ((await runner.remote.inaccessible([to])).length) throw new BadRequest(`${to} isn't a folder Badger can open`)
-    await runner.remote.moveChat(id, to)
+    // Its child and side chats run where it does, so they go too.
+    const under = [
+      ...meta.allChildren().flatMap((c) => (c.parentId === id ? [c.sessionId] : [])),
+      ...[...meta.sideChats()].flatMap(([side, s]) => (s.parent === id ? [side] : [])),
+    ]
+    await runner.remote.moveChat([id, ...under], to)
+    const here = machines.name(machine)
+    // A fork yet to start in a new worktree starts it in the new folder, and is told so.
+    meta.moveForkStart(id, to)
     const waiting = splitMoveNote(meta.forkNote(id) ?? '').move
-    const first = waiting?.from ?? { machine: machines.name(machine), cwd: from }
-    const back = !waiting?.to.worktree && first.machine === machines.name(machine) && first.cwd === to
-    meta.setMoveNote(id, back ? undefined : renderMoveNote({ from: first, to: { machine: machines.name(machine), cwd: to }, moved: waiting ? waiting.moved : true }))
-    this.d.analytics.event('chat.move', { actor: UI, sessionId: id })
+    const first = waiting?.from ?? { machine: here, cwd: from }
+    const worktree = waiting?.to.worktree
+    const back = !worktree && first.machine === here && first.cwd === to
+    meta.setMoveNote(id, back ? undefined : renderMoveNote({ from: first, to: { machine: here, cwd: to, worktree }, moved: waiting ? waiting.moved : true }))
+    // Those under it are told too, unless something else is waiting to be said first, e.g. that a side chat is one.
+    for (const u of under) if (!meta.forkNote(u)) meta.setMoveNote(u, renderMoveNote({ from: { machine: here, cwd: from }, to: { machine: here, cwd: to }, moved: true }))
+    this.d.analytics.event('chat.move', { actor: UI, sessionId: id, data: { under: under.length } })
     this.soonListChanged()
-    // Its transcript says where it is now, but if it had a process it may not have been sent again.
-    if (this.d.viewers.of(id).length) this.stale.add(id)
+    // Their transcripts say where they are now, but those that had a process may not have been sent again.
+    for (const c of [id, ...under]) if (this.d.viewers.of(c).length) this.stale.add(c)
     this.resendStale()
   }
 

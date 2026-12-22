@@ -202,8 +202,8 @@ export interface RunnerApi {
   folderSize(path: string): Promise<number>
   /** Moves `from` to `to`, or catches up with it moved there already, for these of its chats (see moveFolder). Refused while anything runs in it. */
   moveFolder(from: string, to: string, chats: string[]): Promise<MovedFolder>
-  /** Points a chat at another folder, moving nothing on disk. Refused while it's working; idle, it starts again there. */
-  moveChat(sessionId: string, to: string): Promise<void>
+  /** Points a chat, and those under it, at another folder, moving nothing on disk. Refused while one is working; idle, they start again there. */
+  moveChat(ids: string[], to: string): Promise<void>
   listDir(path: string | undefined, hidden: boolean): Promise<Listing>
   makeDir(path: string): Promise<string>
   readFile(path: string): Promise<FileData>

@@ -403,19 +403,18 @@ export class Runner implements RunnerApi {
     return done
   }
 
-  async moveChat(sessionId: string, toPath: string): Promise<void> {
+  async moveChat(ids: string[], toPath: string): Promise<void> {
     const to = absolutePath(toPath)
-    if (this.manager.get(sessionId)?.working) throw new BadRequest('This chat is working. Wait for it to finish, or stop it, first.')
-    // Idle, it starts again from its transcript, in the new place.
-    const live = this.manager.get(sessionId)
-    if (live) {
-      live.close()
-      await live.ended
-    }
-    if (this.manager.get(sessionId)) throw new BadRequest('This chat started again just now. Try again once it has finished.')
-    await moveChat(sessionId, to).catch(badRequest)
-    // So the hub has where it is now before it answers, and shows it there.
-    await this.sync.flush(sessionId)
+    if (ids.some((id) => this.manager.get(id)?.working)) throw new BadRequest('This chat, or one under it, is working. Wait for it to finish, or stop it, first.')
+    // Idle, they start again from their transcripts, in the new place.
+    const live = ids.flatMap((id) => this.manager.get(id) ?? [])
+    for (const s of live) s.close()
+    await Promise.all(live.map((s) => s.ended))
+    if (ids.some((id) => this.manager.get(id))) throw new BadRequest('This chat started again just now. Try again once it has finished.')
+    // One under it that never ran has no transcript to stamp; the chat itself must have one.
+    for (const [i, id] of ids.entries()) if (!(await moveChat(id, to).catch(badRequest)) && i === 0) throw new BadRequest("This chat hasn't been saved yet, so it can't be moved")
+    // So the hub has where they are now before it answers, and shows them there.
+    await this.sync.flush(...ids)
   }
 
   listDir(path: string | undefined, hidden: boolean) {

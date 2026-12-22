@@ -184,6 +184,11 @@ export class ChatMeta {
       | undefined
   }
 
+  /** A fork yet to start in a new worktree, moved to another folder: the worktree is made there instead. */
+  moveForkStart(sessionId: string, cwd: string): void {
+    this.db.sql.prepare('UPDATE forks SET cwd = ? WHERE session_id = ? AND worktree IS NOT NULL').run(cwd, sessionId)
+  }
+
   /** The fork has started in its worktree, so later starts resume wherever it is. */
   forkStarted(sessionId: string): void {
     this.db.sql.prepare('UPDATE forks SET worktree = NULL WHERE session_id = ?').run(sessionId)
