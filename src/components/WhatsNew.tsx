@@ -1,6 +1,7 @@
-import { For, Show, createResource, createSignal } from 'solid-js'
-import { TriangleAlert } from '../icons'
-import { pendingUpdate, restartToUpdate } from '../app.ts'
+import { Show, createResource, createSignal } from 'solid-js'
+import { CircleCheck, Loader2, TriangleAlert } from '../icons'
+import { canCheckForUpdates, checkForUpdates, pendingUpdate, restartToUpdate, setUpdateShown } from '../app.ts'
+import { config } from '../stores/config.ts'
 import { releases, since, type Release } from '../changelog.ts'
 import { Markdown } from './Markdown.tsx'
 import { Button, Dialog, DialogTitle, Loading, Notice } from './ui.tsx'
@@ -8,30 +9,74 @@ import { Button, Dialog, DialogTitle, Loading, Notice } from './ui.tsx'
 /** How long Restart stays waiting for the restart, before it can be clicked again. */
 const RESTART_WAIT_MS = 15 * 1000
 
-/** Releases' notes, newest first, each under its version and date. */
+/** Releases' notes, newest first, as the changelog has them: each under its version and date. */
 function ReleaseNotes(props: { releases: Release[] }) {
+  const text = () => props.releases.map((r) => `## ${r.version ?? 'Unreleased'}${r.date ? ` — ${r.date}` : ''}\n\n${r.notes}`).join('\n\n')
+  return <Markdown text={text()} />
+}
+
+/** Settings' history: every release's notes, as this Badger was built with them, under a button to look for a newer one. */
+export function WhatsNew() {
   return (
     <div class="flex flex-col gap-6">
-      <For each={props.releases}>
-        {(r) => (
-          <section>
-            <h2 class="mb-1 flex items-baseline gap-2 border-b border-line pb-2 text-lg font-semibold text-fg">
-              {r.version ?? 'Unreleased'}
-              <Show when={r.date}>
-                <span class="text-meta font-normal text-fg-3">{r.date}</span>
-              </Show>
-            </h2>
-            <Markdown text={r.notes} />
-          </section>
-        )}
-      </For>
+      <Show when={canCheckForUpdates()}>
+        <CheckForUpdates />
+      </Show>
+      <ReleaseNotes releases={releases()} />
     </div>
   )
 }
 
-/** Settings' history: every release's notes, as this Badger was built with them. */
-export function WhatsNew() {
-  return <ReleaseNotes releases={releases()} />
+/** Looks for an update now: says it's up to date, or why it couldn't look, or shows the update found. */
+function CheckForUpdates() {
+  const [state, setState] = createSignal<{ checking: true } | { upToDate: true } | { ready: string } | { error: string }>()
+  const check = async () => {
+    setState({ checking: true })
+    try {
+      const update = await checkForUpdates()
+      setState(update ? { ready: update.version } : { upToDate: true })
+      if (update) setUpdateShown(true)
+    } catch (err) {
+      setState({ error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+  return (
+    <div class="flex items-center gap-3 rounded-lg border border-line px-3 py-2.5">
+      <p class="flex min-w-0 flex-1 items-center gap-1.5 text-ui text-fg-2">
+        {(() => {
+          const now = state()
+          if (!now) return <>Badger {config()?.version}</>
+          if ('checking' in now)
+            return (
+              <>
+                <Loader2 class="size-3.5 shrink-0 animate-spin text-fg-3" />
+                Checking…
+              </>
+            )
+          if ('upToDate' in now)
+            return (
+              <>
+                <CircleCheck class="size-3.5 shrink-0 text-fg-3" />
+                You’re up to date.
+              </>
+            )
+          if ('ready' in now)
+            return (
+              <>
+                Badger {now.ready} is ready.
+                <button type="button" class="text-fg underline underline-offset-2 hover:text-fg-2" onClick={() => setUpdateShown(true)}>
+                  See what’s new
+                </button>
+              </>
+            )
+          return <span class="text-danger">Couldn’t check: {now.error}</span>
+        })()}
+      </p>
+      <Button disabled={Boolean(state() && 'checking' in state()!)} onClick={check}>
+        Check for Updates
+      </Button>
+    </div>
+  )
 }
 
 /**

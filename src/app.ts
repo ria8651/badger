@@ -23,6 +23,8 @@ interface BadgerApp {
   updateReady(): Promise<string | null | undefined>
   /** The update waiting, to show before restarting into it. Not in apps before 0.6.0. */
   updateInfo?(): Promise<AppUpdate | null | undefined>
+  /** Looks for an update now, giving the version waiting, if one is; rejects saying why it couldn't. Not in apps before 0.7.2. */
+  checkForUpdate?(): Promise<string | null | undefined>
   /** Calls `listener` once an update's downloaded. */
   onUpdateReady(listener: (version: string) => void): void
   /**
@@ -119,6 +121,31 @@ export async function pendingUpdate(): Promise<Update | undefined> {
   const current = config()?.version
   if (!hub || !current) return undefined
   return { from: 'hub', ...hub, current, stops: machines().find((m) => m.id === LOCAL)?.running ?? 0 }
+}
+
+/** Whether there's anything to check for updates: the app, or a hub that updates itself. */
+export const canCheckForUpdates = () => Boolean(app?.checkForUpdate || config()?.updates)
+
+/**
+ * Settings' Check for Updates: has the app and the hub, whichever update themselves, look now, and gives the update
+ * waiting, if there is one. Throws only if a check failed and there's none.
+ */
+export async function checkForUpdates(): Promise<Update | undefined> {
+  const checks: Promise<unknown>[] = []
+  if (app?.checkForUpdate) checks.push(app.checkForUpdate().then((version) => version && setUpdateReady(version)))
+  if (config()?.updates) {
+    checks.push(
+      api.checkForUpdate().then(({ pending }) => {
+        if (!pending) return
+        setUpdateReady(pending.version)
+        setHubUpdate(pending)
+      }),
+    )
+  }
+  const failed = (await Promise.allSettled(checks)).find((r) => r.status === 'rejected')
+  const update = await pendingUpdate()
+  if (!update && failed) throw failed.reason
+  return update
 }
 
 /**

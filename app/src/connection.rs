@@ -28,7 +28,7 @@ use crate::{
 };
 
 /// What Badger's page may ask of the app, wherever it's served from (capabilities/default.json says so for localhost).
-const PAGE_PERMISSIONS: [&str; 9] = [
+const PAGE_PERMISSIONS: [&str; 10] = [
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
     "allow-set-badge",
@@ -36,6 +36,7 @@ const PAGE_PERMISSIONS: [&str; 9] = [
     "allow-place-traffic-lights",
     "allow-update-ready",
     "allow-update-info",
+    "allow-check-for-update",
     "allow-restart-for-update",
     "allow-ask-to-update",
 ];

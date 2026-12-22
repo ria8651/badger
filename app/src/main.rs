@@ -30,6 +30,7 @@ fn main() {
             window::place_traffic_lights,
             updater::update_ready,
             updater::update_info,
+            updater::check_for_update,
             updater::restart_for_update,
             updater::ask_to_update,
             connection::connections,
