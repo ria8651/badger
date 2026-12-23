@@ -4,6 +4,7 @@ import type { SessionSummary } from '../../shared/protocol.ts'
 import { api, socket } from '../api.ts'
 import { LOCAL } from '../machines.ts'
 import { knowRoots } from '../terminals.ts'
+import { cancelUploads } from '../uploads.ts'
 import { configReady } from './config.ts'
 
 /**
@@ -137,6 +138,7 @@ export const toggleArchived = (s: SessionSummary) => {
 
 /** Throws away what's typed in a chat. One that hasn't started is gone then. */
 export async function discardDraft(id: string): Promise<void> {
+  cancelUploads(id)
   if (sessionById(id)?.unstarted) setList((l) => l.filter((s) => s.id !== id))
   else patch(id, { draft: false })
   try {

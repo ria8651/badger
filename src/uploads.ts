@@ -16,6 +16,8 @@ const [uploading, setUploading] = createSignal<Record<string, Uploading[]>>({})
 const NONE: Uploading[] = []
 export const uploadingIn = (sessionId: string) => uploading()[sessionId] ?? NONE
 
+export const cancelUploads = (sessionId: string) => uploadingIn(sessionId).forEach((u) => u.cancel())
+
 const change = (sessionId: string, f: (list: Uploading[]) => Uploading[]) => setUploading((all) => ({ ...all, [sessionId]: f(all[sessionId] ?? NONE) }))
 let keys = 0
 

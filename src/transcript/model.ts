@@ -2,7 +2,7 @@ import { parseCardContext, type CardContext } from '../../shared/cardContext.ts'
 import { splitMoveNote, splitSideNote, type Move } from '../../shared/forkNote.ts'
 import { splitGitNote } from '../../shared/gitNote.ts'
 import { splitComments, type SentComment } from '../../shared/comments.ts'
-import { isUserTagged, splitUploads, type SentUpload } from '../../shared/uploads.ts'
+import { splitUploads, type SentUpload } from '../../shared/uploads.ts'
 import { unwrapPaste } from '../../shared/pastes.ts'
 import { sentToSubagentBy } from '../../shared/toSubagent.ts'
 import type { ImageAttachment, WireMessage } from '../../shared/protocol.ts'
@@ -472,8 +472,8 @@ export function userText(m: WireMessage): { text: string; pastes: string[]; imag
     return { text: args ? `${command[1]} ${args}` : command[1], pastes, images, command: true }
   }
   // Harness-injected content (system reminders, command output) is wrapped in tags.
-  // Comments and files are tagged too, but they're the user's.
-  if (raw.trimStart().startsWith('<') && !isUserTagged(raw)) return { text: '', pastes, images }
+  // Comments are tagged too, but they're the user's (shared/comments.ts).
+  if (raw.trimStart().startsWith('<') && !raw.trimStart().startsWith('<comments>')) return { text: '', pastes, images }
   return { text: raw, pastes, images }
 }
 

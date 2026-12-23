@@ -2,9 +2,21 @@ import { appendFile, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, extname, join, resolve } from 'node:path'
 import { BadRequest } from './errors.ts'
 
-/** Longest name kept, in characters, so it fits a filesystem's 255 bytes whatever it's written in. */
-const NAME_MAX = 60
-const EXT_MAX = 15
+/** Longest name kept and its extension, in bytes, which with a number between fit a filesystem's 255. */
+const STEM_MAX = 180
+const EXT_MAX = 40
+
+/** Text cut to this many bytes, between characters. */
+function clip(text: string, max: number): string {
+  let bytes = 0
+  let out = ''
+  for (const c of text) {
+    bytes += Buffer.byteLength(c)
+    if (bytes > max) break
+    out += c
+  }
+  return out
+}
 
 /**
  * A file's name as it's kept: nothing that would end the tag its path goes to Claude in (shared/uploads.ts), and no
@@ -13,9 +25,8 @@ const EXT_MAX = 15
 export function safeName(name: string): string {
 
   const clean = name.replace(/[\x00-\x1f\x7f/\\"<>]/g, '_').replace(/\s@/g, '_@').trim()
-  const ext = extname(clean).slice(0, EXT_MAX)
-  const stem = clean.slice(0, clean.length - extname(clean).length)
-  const kept = [...stem].slice(0, NAME_MAX).join('') + ext
+  const ext = extname(clean)
+  const kept = clip(clean.slice(0, clean.length - ext.length), STEM_MAX) + clip(ext, EXT_MAX)
   return /^\.*$/.test(kept) ? 'file' : kept
 }
 

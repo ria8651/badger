@@ -530,6 +530,11 @@ export interface QueuedMessage {
   images: ImageAttachment[]
 }
 
+/** A message waiting on files to get to the chat's machine: its own, or an earlier message's. */
+export interface SendingMessage extends QueuedMessage {
+  uploads: Upload[]
+}
+
 /** Anything the SDK emits, or a transcript entry read back from disk. */
 export type WireMessage = { type: string; uuid?: string; [key: string]: unknown }
 
@@ -714,6 +719,7 @@ export type ServerEvent =
       gone?: boolean
       /** In the same message as the transcript, so they arrive together. */
       draft: Draft
+      sending: SendingMessage[]
       /** Chats this one started from a tool call and waited on, by that call's tool_use_id. */
       children: Record<string, string>
       /** For a child chat: the chat that started it, and the call there that did, so it's listed under that. */
@@ -722,6 +728,8 @@ export type ServerEvent =
   | { type: 'message'; sessionId: string; message: WireMessage }
   /** Parts of the chat's draft changed, by another viewer or the hub. */
   | ({ type: 'draft'; sessionId: string } & DraftChange)
+  /** The chat's messages waiting on files to get to its machine; replaces the previous list. */
+  | { type: 'sending'; sessionId: string; messages: SendingMessage[] }
   /** Live output from a running Bash command; the tool_result still carries the final output. */
   | { type: 'bash_output'; sessionId: string; toolUseId: string; chunk: string }
   /** The calls auto mode is still deciding whether to allow; replaces the previous set. */

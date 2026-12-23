@@ -10,22 +10,25 @@ export type SentUpload = Pick<Upload, 'name' | 'size'> & { path: string }
 
 const LEAD = 'Files I attached. They’re in a temporary folder: move or copy any that should be kept.'
 
+const nameOf = (path: string) => path.split('/').pop()!
+/** What a message with only files says, which names a chat it starts: Claude Code passes over ones that start with a tag. */
+const onlyFiles = (uploads: { path: string }[]) => `Attached: ${uploads.map((u) => nameOf(u.path)).join(', ')}`
+
 /** A message with the files that go with it after it. */
 export const uploadsMessage = (text: string, uploads: { path: string; size: number }[]): string =>
   uploads.length
-    ? [text, `<uploads>${LEAD}\n${uploads.map((u) => `<upload path="${u.path}" bytes="${u.size}" />`).join('\n')}\n</uploads>`].filter(Boolean).join('\n\n')
+    ? `${text || onlyFiles(uploads)}\n\n<uploads>${LEAD}\n${uploads.map((u) => `<upload path="${u.path}" bytes="${u.size}" />`).join('\n')}\n</uploads>`
     : text
 
-const UPLOADS = /\s*<uploads>[^<]*((?:<upload path="[^"]*" bytes="\d+" \/>\s*)+)<\/uploads>\s*$/
+const UPLOADS = /^<uploads>[^<]*((?:<upload path="[^"]*" bytes="\d+" \/>\n)+)<\/uploads>$/
 const UPLOAD = /<upload path="([^"]*)" bytes="(\d+)" \/>/g
 
 /** A message's text without the files tagged after it, and the files. */
 export function splitUploads(text: string): { text: string; uploads: SentUpload[] } {
-  const tagged = text.match(UPLOADS)
+  const at = text.lastIndexOf('<uploads>')
+  const tagged = at < 0 ? null : text.slice(at).trimEnd().match(UPLOADS)
   if (!tagged) return { text, uploads: [] }
-  const uploads = [...tagged[1].matchAll(UPLOAD)].map(([, path, size]) => ({ name: path.split('/').pop()!, path, size: Number(size) }))
-  return { text: text.slice(0, tagged.index), uploads }
+  const uploads = [...tagged[1].matchAll(UPLOAD)].map(([, path, size]) => ({ name: nameOf(path), path, size: Number(size) }))
+  const typed = text.slice(0, at).trimEnd()
+  return { text: typed === onlyFiles(uploads) ? '' : typed, uploads }
 }
-
-/** Whether text that starts with a tag is what the user sent all the same: comments (shared/comments.ts) or files. */
-export const isUserTagged = (text: string) => /^\s*<(comments|uploads)>/.test(text)

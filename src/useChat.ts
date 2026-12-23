@@ -11,6 +11,7 @@ import {
   type PendingPermission,
   type PermissionMode,
   type QueuedMessage,
+  type SendingMessage,
   type ServerEvent,
   type StartAt,
   type WireMessage,
@@ -61,6 +62,8 @@ export interface ChatState {
   background: BackgroundTask[]
   /** Sent while Claude was working and not gone out yet. */
   queued: QueuedMessage[]
+  /** Waiting on files to get to the chat's machine. */
+  sending: SendingMessage[]
   /** How full the context window is; absent until Claude Code has said. */
   context?: ContextUsage
   error: string | null
@@ -98,6 +101,7 @@ function apply(state: ChatState, event: ServerEvent, stream: Stream): void {
       state.children = event.children
       state.background = event.background
       state.queued = event.queued
+      state.sending = event.sending
       state.partial = null
       break
     case 'background':
@@ -108,6 +112,9 @@ function apply(state: ChatState, event: ServerEvent, stream: Stream): void {
       state.draft = changeDraft(state.draft, change)
       break
     }
+    case 'sending':
+      state.sending = event.messages
+      break
     case 'queued':
       state.queued = event.messages
       break
@@ -229,6 +236,7 @@ export function createChat(sessionId: string, start?: () => StartAt | undefined)
     children: {},
     background: [],
     queued: [],
+    sending: [],
     error: null,
   })
 
@@ -255,8 +263,8 @@ export function createChat(sessionId: string, start?: () => StartAt | undefined)
     ...chatCommands(sessionId),
     clearError: () => setState('error', null),
     send: (message: Outgoing) => socket.send({ type: 'send', sessionId, ...message }),
-    /** The draft went out as a message; the server clears its copy when the message arrives. Where it was to start stays until the chat says where it did. */
-    clearDraft: () => setState({ draft: { ...NO_DRAFT, start: state.draft.start } }),
+    /** The draft went out as a message; the server clears its copy when the message arrives. Where it was to start stays until the chat says where it did, and its files until the hub takes them. */
+    clearDraft: () => setState({ draft: { ...NO_DRAFT, uploads: state.draft.uploads, start: state.draft.start } }),
     /** A chat that hasn't started keeps where it will run with what's typed, so that stays put while it waits. */
     editDraft: (edit: DraftEdit) => {
       const at = start?.()
@@ -283,6 +291,7 @@ export function agentChat(parent: Chat, agent: { toolUseId: string; running: () 
     worktreeSteps: () => undefined,
     compacting: () => undefined,
     queued: () => [],
+    sending: () => [],
     // Not the parent's: its context window and its errors.
     context: () => undefined,
     error: () => null,

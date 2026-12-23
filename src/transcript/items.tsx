@@ -310,7 +310,7 @@ export function UserMessage(props: {
   command?: boolean
   pastes?: string[]
   images?: ShownImage[]
-  uploads?: SentUpload[]
+  uploads?: (Pick<SentUpload, 'name' | 'size'> & { path?: string })[]
   card?: CardContext
   /** Where a fork moved to, as Claude was told with this message. */
   move?: Move

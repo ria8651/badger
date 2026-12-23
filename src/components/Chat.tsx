@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type Accessor, type JSX } from 'solid-js'
 import { FolderX, MonitorOff, Pencil, ScrollText, WifiOff, X } from '../icons'
-import { NO_ATTACHMENTS, type DraftAttachments, type PermissionMode, type QueuedMessage, type StartAt } from '../../shared/protocol.ts'
+import { NO_ATTACHMENTS, type DraftAttachments, type PermissionMode, type QueuedMessage, type SendingMessage, type StartAt } from '../../shared/protocol.ts'
 import { api, connected } from '../api.ts'
 import { cardWorktreeName, isScratch, worktreeOf } from '../folders.ts'
 import { diffView, filesView, mac, openFile, openFiles, openTerminal, openView, planView, setFileMode, setFilesMode, viewKey, viewShown, wide } from '../layout.ts'
@@ -418,12 +418,13 @@ export function Chat(props: {
   }
 
   /** Forks a side chat (/btw) in the panel beside this one, asking it `question` if there is one. */
-  const askAside = (question: string, attachments: DraftAttachments = NO_ATTACHMENTS, uploads: string[] = []) => {
+  const askAside = (question: string, attachments: DraftAttachments = NO_ATTACHMENTS, uploads: string[] = [], onFail = () => {}) => {
+    const fail = (why: string) => (onFail(), showError("Couldn't start a side chat", why))
     const w = ws()
-    if (!w) return showError("Couldn't start a side chat", 'This chat has no folder to open it beside yet.')
-    if (!state.messages.length) return showError("Couldn't start a side chat", 'There’s nothing in this chat to ask about yet.')
+    if (!w) return fail('This chat has no folder to open it beside yet.')
+    if (!state.messages.length) return fail('There’s nothing in this chat to ask about yet.')
     const first = question ? { text: question, ...attachments, uploads, mode: mode(), model: model() } : {}
-    void startSideChat(w, props.sessionId, first).catch((err: Error) => showError("Couldn't start a side chat", err.message))
+    void startSideChat(w, props.sessionId, first).catch((err: Error) => fail(err.message))
   }
 
   // Read again each time a turn ends too, since that's when commits happen.
@@ -456,7 +457,15 @@ export function Chat(props: {
       if (left.length !== now.length || left.some((c, i) => c !== now[i])) chat.editDraft({ attachments: { ...state.draft.attachments, comments: left } })
     }
     // A side chat's own /btw is just a message: side chats don't have side chats.
-    if (!props.embedded && /^\/btw(\s|$)/.test(text)) return (askAside(text.slice(4).trim(), attached, uploads), keep())
+    if (!props.embedded && /^\/btw(\s|$)/.test(text)) {
+      const question = text.slice(4).trim()
+      // What's attached goes with a question, and otherwise stays for the next message. Comments always do. The hub
+      // takes the files itself, and gives them back if it can't send them.
+      chat.editDraft({ text: '', attachments: { ...(question ? NO_ATTACHMENTS : attached), comments: kept.length ? kept : undefined } })
+      return askAside(question, attached, uploads, () => {
+        if (!state.draft.text) chat.editDraft({ text, attachments: { ...state.draft.attachments, ...attached } })
+      })
+    }
     // Nothing to send once the comments waiting for a plan's answer are kept back.
     if (!text.trim() && !going.length && !attached.pastes.length && !attached.images.length && !uploads.length) return keep()
     chat.send({
@@ -760,6 +769,7 @@ export function Chat(props: {
             class="relative flex max-h-[calc(100cqh-2rem)] flex-col -mx-6 bg-bg px-6 pb-5 md:-mx-9 md:px-9 before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-linear-to-t before:from-bg"
           >
             {/* Laid out like the transcript's own messages, since that's where they're headed. */}
+            <For each={state.sending}>{(m) => <Sending message={m} />}</For>
             <For each={state.queued}>{(m) => <Queued message={m} onEdit={() => unqueue(m.id, true)} onRemove={() => unqueue(m.id)} />}</For>
             {/* Everything here hangs out as far as the composer, so prompts and notices read as part of it, not the transcript. */}
             <div class="-mx-[calc(1rem+1px)] flex min-h-0 flex-col gap-2">
@@ -885,6 +895,24 @@ export function Chat(props: {
       </Workspace>
     </CommentsContext.Provider>
     </OpenFile.Provider>
+  )
+}
+
+/** A message waiting on its files, or an earlier one's, to get to the chat's machine. */
+function Sending(props: { message: SendingMessage }) {
+  const shown = createMemo(() => splitComments(props.message.text))
+  return (
+    <UserMessage
+      text={shown().text}
+      pastes={props.message.pastes}
+      images={props.message.images}
+      uploads={props.message.uploads}
+      context={shown().comments.map(commentChip)}
+      class="mb-2"
+      maxHeight="6lh"
+    >
+      <span class="ml-2 animate-pulse text-xs text-fg-3">{props.message.uploads.length ? 'Sending files…' : 'Waiting for files…'}</span>
+    </UserMessage>
   )
 }
 
