@@ -1,5 +1,6 @@
 import { Show, createSignal, onCleanup, onMount } from 'solid-js'
 import { MessageSquarePlus, TextQuote } from '../icons'
+import { rangeMarkdown } from '../copyMarkdown.ts'
 
 /** What's marked as one thing to comment on, by `data-comments-on`, a node is in; not in a comment shown in it. */
 const commentable = (n: Node) => {
@@ -62,7 +63,7 @@ export function QuoteSelection(props: {
           class="absolute z-10 flex overflow-hidden rounded-md bg-primary font-sans text-xs text-on-primary shadow-(--shadow-pop)"
         >
           <Show when={props.onQuote}>
-            <button type="button" class={button} title="Add it to your message as a quote" onClick={() => take(({ text, range }) => props.onQuote!(text, range))}>
+            <button type="button" class={button} title="Add it to your message as a quote" onClick={() => take(({ text, range }) => props.onQuote!(rangeMarkdown(range) ?? text, range))}>
               <TextQuote class="size-3" /> Quote
             </button>
           </Show>
