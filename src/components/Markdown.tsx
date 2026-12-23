@@ -6,7 +6,11 @@ import { fileLink, useOpenFile } from '../fileLinks.ts'
 import { highlightWhenSeen } from '../highlight.ts'
 import { toggleWrap, wrap } from '../prefs.ts'
 import { appliedPalette } from '../theme.ts'
+import { copyAsMarkdown } from '../copyMarkdown.ts'
 import { viewImageIn, viewImages } from './ImageViewer.tsx'
+
+// Selections of rendered Markdown copy as the Markdown they were drawn from, wherever it is.
+document.addEventListener('copy', copyAsMarkdown)
 
 // Open links in a new tab; DOMPurify strips target unless it's set after sanitizing.
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -21,12 +25,49 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
  * written as HTML in the text can't guess it, and could hide some of what it'd run with CSS.
  */
 let fence = ''
+/**
+ * The source of each block this render draws. Its element is tagged with an index into it, with the same tag as the
+ * fences so HTML written in the text can't claim some other source, and given it as `data-md` once sanitized, for
+ * copying as Markdown (see copyMarkdown.ts).
+ */
+let sources: string[] = []
+/** Tags the element `html` opens with as drawn from `raw`. */
+const source = (html: string, raw: string) => {
+  sources.push(raw)
+  return html.replace(/^<[a-z0-9]+/, (open) => `${open} data-md="${fence}:${sources.length - 1}"`)
+}
 const plain = new Renderer()
 const md = new Marked({
   gfm: true,
   renderer: {
     code(token) {
-      return plain.code(token).replace('<code', `<code data-fence="${fence}"`)
+      return source(plain.code(token).replace('<code', `<code data-fence="${fence}"`), token.raw)
+    },
+    paragraph(token) {
+      return source(Renderer.prototype.paragraph.call(this, token), token.raw)
+    },
+    heading(token) {
+      return source(Renderer.prototype.heading.call(this, token), token.raw)
+    },
+    blockquote(token) {
+      return source(Renderer.prototype.blockquote.call(this, token), token.raw)
+    },
+    hr(token) {
+      return source(Renderer.prototype.hr.call(this, token), token.raw)
+    },
+    list(token) {
+      return source(Renderer.prototype.list.call(this, token), token.raw)
+    },
+    listitem(token) {
+      return source(Renderer.prototype.listitem.call(this, token), token.raw)
+    },
+    // Each row is a line of the source: the header's first, then the line under it, then the body's.
+    table(token) {
+      const [head, , ...body] = token.raw.split('\n').filter((l) => l.trim())
+      const rows = [head, ...body]
+      let i = 0
+      const html = Renderer.prototype.table.call(this, token).replace(/<tr>/g, (tr: string) => (i < rows.length ? source(tr, rows[i++]) : tr))
+      return source(html, token.raw)
     },
   },
 })
@@ -34,8 +75,15 @@ const md = new Marked({
 /** Some of the text's blocks as HTML, ready to go on the page, and what its own fences are tagged with. */
 function render(tokens: Token[], links: TokensList['links']): { html: DocumentFragment; fence: string } {
   fence = Math.random().toString(36).slice(2)
-  const html = md.parser(Object.assign([...tokens], { links }))
-  return { html: DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true }), fence }
+  sources = []
+  const html = DOMPurify.sanitize(md.parser(Object.assign([...tokens], { links })), { RETURN_DOM_FRAGMENT: true })
+  for (const el of html.querySelectorAll<HTMLElement>('[data-md]')) {
+    const [tag, i] = el.dataset.md!.split(':')
+    const raw = tag === fence ? sources[Number(i)] : undefined
+    if (raw === undefined) el.removeAttribute('data-md')
+    else el.dataset.md = raw
+  }
+  return { html, fence }
 }
 
 /**
