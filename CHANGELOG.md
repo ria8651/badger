@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0 — 2026-12-23
+
+### New
+
+- **Move a chat to another folder** from its header. Claude is told it moved, and its side chats and child chats come along.
+- **Check for Updates** in Settings → What's new, on Linux installs and in the Mac app.
+
+### Improved
+
+- Copying or quoting across rendered Markdown in a chat gives you the Markdown it was written in.
+- The changelog in Settings shows as formatted Markdown.
+
 ## 0.7.1 — 2026-12-21
 
 ### Improved
