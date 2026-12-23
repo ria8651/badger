@@ -41,7 +41,7 @@ import type { CreateSpec } from './ptyProtocol.ts'
  * Runners and the hub are updated separately, so bump this when either side
  * would misread the other; the hub turns away runners on another version.
  */
-export const RUNNER_PROTOCOL = 13
+export const RUNNER_PROTOCOL = 14
 
 /** Header a runner sends its protocol version in, so a mismatch is caught before the upgrade. */
 export const PROTOCOL_HEADER = 'x-badger-protocol'
@@ -153,6 +153,8 @@ export interface FileData {
 export interface RunnerApi {
   /** Starts or resumes the chat if it isn't live, then sends it a message. */
   send(sessionId: string, opts: OpenOptions, text: string, pastes: string[], images: ImageAttachment[]): Promise<void>
+  /** Writes the next piece (base64) of a file attached to a message, to the path the first gave back; null makes the file. */
+  writeUpload(name: string, path: string | null, data: string): Promise<string>
   /** Passes a browser's command to the chat's live process; one without a process has nothing to do. */
   command(sessionId: string, command: ChatCommand): Promise<ChatCommandReply>
   /** Null when the chat has no live process. Settled in order with the chat's events. `known`: ids of messages the hub has. */
@@ -220,6 +222,7 @@ export interface RunnerApi {
 
 export const RUNNER_METHODS = [
   'send',
+  'writeUpload',
   'command',
   'liveSnapshot',
   'contextUsage',
@@ -475,6 +478,8 @@ export const RUNNER_REPLIES = {
   inaccessible: z.array(z.string()),
   workspaceRoot: z.string(),
   makeDir: z.string(),
+  // It goes in a message, in a tag (shared/uploads.ts).
+  writeUpload: z.string().max(4096).regex(/^[^"<>\n]+$/),
   folderSize: z.number(),
   // Only images keep a type: anything else served as the hub's own page could act as the user.
   readFile: z.object({ type: z.enum(IMAGE_TYPES).optional(), data: z.string() }),

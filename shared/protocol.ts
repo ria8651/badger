@@ -488,6 +488,12 @@ export type DraftAttachments = { pastes: string[]; images: ImageAttachment[]; co
 export const NO_ATTACHMENTS: DraftAttachments = { pastes: [], images: [] }
 export const hasAttachments = (a: DraftAttachments) => a.pastes.length > 0 || a.images.length > 0 || !!a.comments?.length
 
+/**
+ * A file attached to a draft. It's sent by its path, not in the message (shared/uploads.ts). The hub holds it until the
+ * message goes, unless it has a `path`: it's on the chat's machine already, having come back with a queued message.
+ */
+export type Upload = { id: string; name: string; size: number; path?: string }
+
 /** Where a chat that hasn't started will run: its runner, the folder there, and whether in a new worktree of it. */
 export type StartAt = { machine: string; cwd?: string; worktree?: boolean }
 
@@ -495,12 +501,18 @@ export type StartAt = { machine: string; cwd?: string; worktree?: boolean }
  * What's in a chat's composer and not sent, kept on the hub so it survives reloads and every tab shows the same.
  * A chat that hasn't started keeps where it will run with it, once that's been picked or something's typed.
  */
-export type Draft = { text: string; attachments: DraftAttachments; start?: StartAt }
+export type Draft = {
+  text: string
+  attachments: DraftAttachments
+  /** Apart from the other attachments since only the hub changes them, as each finishes uploading, so a tab saving those can't lose one. */
+  uploads: Upload[]
+  start?: StartAt
+}
 
-export const NO_DRAFT: Draft = { text: '', attachments: NO_ATTACHMENTS }
+export const NO_DRAFT: Draft = { text: '', attachments: NO_ATTACHMENTS, uploads: [] }
 
 /** Parts of a draft to replace. A start of null clears it, since an undefined one doesn't survive being sent. */
-export type DraftChange = { text?: string; attachments?: DraftAttachments; start?: StartAt | null }
+export type DraftChange = { text?: string; attachments?: DraftAttachments; uploads?: Upload[]; start?: StartAt | null }
 
 export function changeDraft(draft: Draft, change: DraftChange): Draft {
   const { start, ...rest } = change
@@ -603,6 +615,8 @@ export type ClientEvent =
       images?: ImageAttachment[]
       /** Comments on what Claude wrote, in the order they're on: the message is them, then the text (shared/comments.ts). */
       comments?: DraftComment[]
+      /** Which of the draft's uploads go with it, by id. */
+      uploads?: string[]
       cwd?: string
       /** Where a new chat runs; an existing one stays on its own machine. Defaults to the hub's. */
       machine?: string
@@ -616,7 +630,7 @@ export type ClientEvent =
   | { type: 'unqueue'; sessionId: string; id: string; edit?: boolean }
   | (Exclude<ChatCommand, { type: 'unqueue' }> & { sessionId: string })
   /** Parts of a chat's draft; each one given replaces what's saved. */
-  | ({ type: 'draft'; sessionId: string } & DraftChange)
+  | ({ type: 'draft'; sessionId: string } & Omit<DraftChange, 'uploads'>)
   /**
    * An uncaught error in the page, for the server to log and record. Sent the first time and again at 2, 4, 8…
    * repeats, each with the count so far. A failed API call's `request` is its method and path.

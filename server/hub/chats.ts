@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
+import type { Readable } from 'node:stream'
 import type { WebSocket } from 'ws'
 import { commentsMessage, splitComments } from '../../shared/comments.ts'
+import { isUserTagged, splitUploads, uploadsMessage } from '../../shared/uploads.ts'
 import { chatMatches, searchWords } from '../../shared/chatSearch.ts'
 import { projectOf } from '../../shared/cardTree.ts'
 import { folderLabelOf, within } from '../../shared/folders.ts'
@@ -24,6 +26,7 @@ import {
   type ArchivedPage,
   type SessionSummary,
   type StartAt,
+  type Upload,
   type WireMessage,
 } from '../../shared/protocol.ts'
 import type { Analytics, EventFields } from '../analytics.ts'
@@ -43,6 +46,7 @@ import { externalizeImages } from '../transcriptImages.ts'
 import type { SDKSessionInfo } from '@anthropic-ai/claude-agent-sdk'
 import { titleOf, transcriptModel, type Transcripts } from '../transcripts.ts'
 import { CHAT_ID, type Route } from './http.ts'
+import type { HeldUploads } from './uploads.ts'
 import { debounced, type Viewers } from './viewers.ts'
 
 /** How long the chat list waits on a machine to say which folders are gone, or which git roots they're in. */
@@ -88,6 +92,7 @@ export interface ChatDeps {
   viewers: Viewers
   attention: Attention
   analytics: Analytics
+  uploads: HeldUploads
   /** Where one-off model calls, like suggesting a title, run. */
   scratchDir: string
   /** Tells every tab to fetch the chat list again, shortly; each fetch asks every machine about its folders. */
@@ -352,7 +357,7 @@ export class Chats {
       else if (leaveOut && d.start && !placed.has(d.sessionId) && !leaveOut(d.sessionId)) {
         summaries.push({
           id: d.sessionId,
-          title: draftTitle(d.text, d.images > 0),
+          title: draftTitle(d.text, d.images > 0, d.upload),
           cwd: d.start?.cwd,
           machine: d.start?.machine,
           lastModified: d.updatedAt,
@@ -555,7 +560,8 @@ export class Chats {
         const key = `${event.sessionId}\0${message.text}`
         const made = this.composed.get(key)
         this.composed.delete(key)
-        const typed = made?.note ?? splitComments(message.text).text
+        const sent = splitUploads(message.text)
+        const typed = made?.note ?? splitComments(sent.text).text
         const comments = [...(made?.comments ?? []), ...(saved.attachments.comments ?? []).filter((c) => !made?.comments.some((m) => m.id === c.id))]
         return this.editDraft(event.sessionId, {
           text: [typed, saved.text].filter(Boolean).join('\n\n'),
@@ -565,6 +571,7 @@ export class Chats {
             images: [...message.images, ...saved.attachments.images],
             comments: comments.length ? comments : undefined,
           },
+          uploads: [...sent.uploads.map((u) => ({ id: randomUUID(), ...u })), ...saved.uploads],
         })
       }
       case 'interrupt':
@@ -603,6 +610,7 @@ export class Chats {
             pastes: event.pastes?.length ?? 0,
             pasteChars: event.pastes?.reduce((n, p) => n + p.length, 0) ?? 0,
             images: event.images?.length ?? 0,
+            uploads: event.uploads?.length ?? 0,
             slash: /^\/\S/.test(event.text) ? event.text.split(/\s/, 1)[0] : undefined,
             new: !placed,
             live: !!live,
@@ -639,11 +647,9 @@ export class Chats {
     const { meta, machines, placement, attention } = this.d
     const { sessionId, text: note, pastes = [], images = [], comments = [] } = event
     // Comments go ahead of what was typed, each under what it's on.
-    const text = commentsMessage(comments, note, { guided: meta.isReview(sessionId) })
-    if (comments.length) {
-      this.composed.set(`${sessionId}\0${text}`, { note, comments })
-      if (this.composed.size > 100) this.composed.delete(this.composed.keys().next().value!)
-    }
+    const written = commentsMessage(comments, note, { guided: meta.isReview(sessionId) })
+    const held = meta.draft(sessionId).uploads
+    const uploads = held.filter((u) => event.uploads?.includes(u.id))
     // A chat stays where it started; a new one goes where it was asked to.
     const placed = placement.machineOf(sessionId)
     const machine = placed ?? (event.machine || LOCAL_MACHINE)
@@ -656,14 +662,21 @@ export class Chats {
       this.d.analytics.event('chat.seen', { actor: UI, client: tab?.client, tab: tab?.tab, sessionId, data: { by: 'send' } })
     }
     // Sending empties the composer in every tab, not just the one that sent. Where a new chat starts is settled now.
-    this.editDraft(sessionId, { ...NO_DRAFT, start: null }, ws)
+    this.editDraft(sessionId, { ...NO_DRAFT, uploads: held.filter((u) => !uploads.includes(u)), start: null }, ws)
     placement.assign(sessionId, machine)
     // A chat that's run before resumes where it was, except a fork going into a new worktree.
     const fork = placed ? meta.forkStart(sessionId) : undefined
     const where = placed ? { cwd: fork?.cwd, worktree: fork?.worktree } : { cwd: event.cwd, worktree: event.worktree }
     try {
+      // Files go to its machine first, since the message says where they are there.
+      const text = uploadsMessage(written, await this.d.uploads.deliver(uploads, runner.remote))
+      if (comments.length) {
+        this.composed.set(`${sessionId}\0${text}`, { note, comments })
+        if (this.composed.size > 100) this.composed.delete(this.composed.keys().next().value!)
+      }
       await runner.remote.send(sessionId, { ...where, mode: event.mode, model: event.model, review: meta.isReview(sessionId) || undefined }, text, pastes, images)
       if (fork) meta.forkStarted(sessionId)
+      this.d.uploads.drop(uploads)
     } catch (err) {
       // Turned away, so it never started: it can go elsewhere. Anything else, e.g. the connection dropping, it may have.
       if (!placed && err instanceof BadRequest) placement.unassign(sessionId, machine)
@@ -674,8 +687,22 @@ export class Chats {
       const since = (saved.attachments.comments ?? []).filter((c) => !comments.some((s) => s.id === c.id))
       if (!saved.text) this.editDraft(sessionId, { text: note, attachments: { pastes, images, comments: [...comments, ...since] }, start })
       else if (comments.length) this.editDraft(sessionId, { attachments: { ...saved.attachments, comments: [...comments, ...since] } })
+      if (uploads.length) this.editDraft(sessionId, { uploads: [...uploads, ...meta.draft(sessionId).uploads] })
       throw err
     }
+  }
+
+  /** Takes a file attached to a chat's draft, and shows it there. */
+  private async upload(sessionId: string, name: string, body: Readable): Promise<Upload> {
+    const upload = await this.d.uploads.take(name, body)
+    this.editDraft(sessionId, { uploads: [...this.d.meta.draft(sessionId).uploads, upload] })
+    return upload
+  }
+
+  private removeUpload(sessionId: string, id: string): void {
+    const { uploads } = this.d.meta.draft(sessionId)
+    this.editDraft(sessionId, { uploads: uploads.filter((u) => u.id !== id) })
+    this.d.uploads.drop(uploads.filter((u) => u.id === id))
   }
 
   /**
@@ -699,8 +726,10 @@ export class Chats {
 
   /** Empties a chat's draft. One that hasn't started is gone then, so it comes off its card too. */
   private discardDraft(sessionId: string): void {
-    const { board, placement } = this.d
+    const { board, meta, placement } = this.d
+    const { uploads } = meta.draft(sessionId)
     this.editDraft(sessionId, { ...NO_DRAFT, start: null })
+    this.d.uploads.drop(uploads)
     if (placement.machineOf(sessionId)) return
     const card = board.cardOf(sessionId)
     if (card && board.unlinkSession(card.id, sessionId, UI)) this.d.cardsChanged()
@@ -766,7 +795,7 @@ export class Chats {
    * mid-turn is forked where its last request ended. With `text`, that's sent
    * straight away, in the mode and model asked for: the parent's.
    */
-  async btw(id: string, body: { text?: unknown; pastes?: unknown; images?: unknown; mode?: unknown; model?: unknown }): Promise<{ sessionId: string }> {
+  async btw(id: string, body: { text?: unknown; pastes?: unknown; images?: unknown; uploads?: unknown; mode?: unknown; model?: unknown }): Promise<{ sessionId: string }> {
     const { meta, transcripts, machines, placement } = this.d
     if (body.text !== undefined && typeof body.text !== 'string') throw new BadRequest('text must be a string')
     if (meta.sideChats().has(id)) throw new BadRequest("A side chat can't have side chats of its own")
@@ -780,7 +809,12 @@ export class Chats {
       const pastes = Array.isArray(body.pastes) ? (body.pastes as string[]) : []
       const images = Array.isArray(body.images) ? (body.images as ImageAttachment[]) : []
       const opts = { mode: body.mode as PermissionMode | undefined, model: body.model as string | undefined }
-      await machines.require(placement.machineOf(sessionId)!).remote.send(sessionId, opts, text, pastes, images)
+      const { remote } = machines.require(placement.machineOf(sessionId)!)
+      // Typed in its parent's composer, so they're in its draft.
+      const ids = Array.isArray(body.uploads) ? body.uploads : []
+      const uploads = meta.draft(id).uploads.filter((u) => ids.includes(u.id))
+      await remote.send(sessionId, opts, uploadsMessage(text, await this.d.uploads.deliver(uploads, remote)), pastes, images)
+      for (const u of uploads) this.removeUpload(id, u.id)
     }
     return { sessionId }
   }
@@ -816,7 +850,7 @@ export class Chats {
       meta.addFork({ sessionId: fork.sessionId, sourceId: id, cwd, worktree, note })
       if (o.side) meta.addSideChat(fork.sessionId, id)
       // e.g. the message to edit and send again.
-      if (o.draft) meta.setDraft(fork.sessionId, { text: o.draft, attachments: NO_ATTACHMENTS })
+      if (o.draft) meta.setDraft(fork.sessionId, { text: o.draft, attachments: NO_ATTACHMENTS, uploads: [] })
     })
     try {
       for (const file of fork.files) await to.remote.importTranscript(fork.sessionId, cwd, file)
@@ -938,6 +972,16 @@ export class Chats {
       ['POST', path('btw'), async ({ params: [id], json }) => [201, await this.btw(id, await json())]],
       ['POST', path('archive'), ({ params: [id] }) => (meta.setArchived(id, true, UI), [204, null])],
       ['DELETE', path('archive'), ({ params: [id] }) => (meta.setArchived(id, false, UI), [204, null])],
+      [
+        'POST',
+        path('uploads'),
+        async ({ params: [id], url, body }) => {
+          const name = url.searchParams.get('name')
+          if (!name) throw new BadRequest('name is required')
+          return [201, await this.upload(id, name, body)]
+        },
+      ],
+      ['DELETE', path(`uploads/${CHAT_ID}`), ({ params: [id, upload] }) => (this.removeUpload(id, upload), [204, null])],
       ['DELETE', path('draft'), ({ params: [id] }) => (this.discardDraft(id), [204, null])],
       // The title goes in the transcript, on the chat's machine, where the CLI's /resume sees it too. It comes back with the transcript.
       [
@@ -1067,21 +1111,22 @@ export class Chats {
 /** Whether saving `b` over `a` would change nothing. Attachments are only compared when there are none, since images can be big. */
 function sameDraft(a: Draft, b: Draft): boolean {
   const attachments = a.attachments === b.attachments || (!hasAttachments(a.attachments) && !hasAttachments(b.attachments))
-  return a.text === b.text && attachments && sameStart(a.start, b.start)
+  const uploads = a.uploads.length === b.uploads.length && a.uploads.every((u, i) => u.id === b.uploads[i].id)
+  return a.text === b.text && attachments && uploads && sameStart(a.start, b.start)
 }
 
 const sameStart = (a?: StartAt, b?: StartAt) => a?.machine === b?.machine && a?.cwd === b?.cwd && !a?.worktree === !b?.worktree
 
 /** What a chat that hasn't started is listed as: the start of what's typed in it, or else what's attached. */
-function draftTitle(text: string, image: boolean): string {
+function draftTitle(text: string, image: boolean, upload?: string): string {
   const line = text.split('\n').find((l) => l.trim())?.trim() ?? ''
-  return line ? (line.length > 80 ? `${line.slice(0, 80)}…` : line) : image ? 'Image' : 'Pasted text'
+  return line ? (line.length > 80 ? `${line.slice(0, 80)}…` : line) : image ? 'Image' : (upload ?? 'Pasted text')
 }
 
-const typed = (d: Draft) => !!d.text || hasAttachments(d.attachments)
+const typed = (d: Draft) => !!d.text || hasAttachments(d.attachments) || d.uploads.length > 0
 
 /** How a chat that hasn't started is listed with this draft: empty when it isn't, with nothing typed or attached, or nowhere to run. */
-const listing = (d: Draft) => (typed(d) && d.start ? JSON.stringify([draftTitle(d.text, d.attachments.images.length > 0), d.start]) : '')
+const listing = (d: Draft) => (typed(d) && d.start ? JSON.stringify([draftTitle(d.text, d.attachments.images.length > 0, d.uploads[0]?.name), d.start]) : '')
 
 /** What a child chat is listed as under its parent, from what it's for, e.g. Merge. */
 const childTitle = (kind: string) => (kind ? kind[0].toUpperCase() + kind.slice(1) : 'Chat')
@@ -1098,8 +1143,8 @@ function askedIn(messages: WireMessage[]): string[] {
     const blocks = typeof content === 'string' ? [content] : Array.isArray(content) ? content.flatMap((b) => (b?.type === 'text' ? [String(b.text ?? '')] : [])) : []
     // Harness-added text (reminders, command output) is wrapped in tags.
     const text = blocks
-      .filter((b) => !b.trimStart().startsWith('<') || b.trimStart().startsWith('<comments>'))
-      .map((b) => splitComments(b).text)
+      .filter((b) => !b.trimStart().startsWith('<') || isUserTagged(b))
+      .map((b) => splitComments(splitUploads(b).text).text)
       .join('\n')
       .trim()
     return text ? [text.length > ASKED_EACH ? `${text.slice(0, ASKED_EACH)}…` : text] : []

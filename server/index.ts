@@ -1,3 +1,4 @@
+import { mkdirSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -18,6 +19,7 @@ import { httpHandler, isLoopback, sameOrigin } from './hub/http.ts'
 import { RunnerLink } from './hub/runnerLink.ts'
 import { HubTerminals } from './hub/terminals.ts'
 import { HubTracking } from './hub/tracking.ts'
+import { HeldUploads } from './hub/uploads.ts'
 import { Viewers, debounced } from './hub/viewers.ts'
 import { Machines, mismatch } from './machines.ts'
 import { memoryLinks, wsLink } from './peer.ts'
@@ -55,10 +57,13 @@ const sourceMaps = new SourceMaps(DIST)
 const DATA_DIR = resolve(REPO, process.env.DATA_DIR ?? 'data')
 // Folderless chats run here. Outside DATA_DIR, which defaults to inside this repo.
 const SCRATCH_DIR = resolve(process.env.SCRATCH_DIR || join(homedir(), '.badger', 'scratch'))
+// Files attached to messages go here, for Claude to read.
+const UPLOADS_DIR = resolve(process.env.UPLOADS_DIR || join(homedir(), '.badger', 'uploads'))
 // Bound to loopback, requests are checked to be for a local name too (see sameOrigin).
 const CHECK_HOST = isLoopback(HOST)
 
 prepareScratch(SCRATCH_DIR)
+mkdirSync(UPLOADS_DIR, { recursive: true })
 
 // ── The hub's parts, and what each tells the browsers ──
 
@@ -105,7 +110,8 @@ const account = new AccountLimits(
 )
 const updater = new Updater((update) => viewers.toAll({ type: 'update_ready', ...update }))
 const terminals = new HubTerminals(machines, placement, viewers)
-const chats = new Chats({ db, board, meta, transcripts, machines, placement, viewers, attention, analytics, scratchDir: SCRATCH_DIR, listChanged, cardsChanged })
+const uploads = new HeldUploads(join(DATA_DIR, 'uploads'), meta.draftUploads())
+const chats = new Chats({ db, board, meta, transcripts, machines, placement, viewers, attention, analytics, uploads, scratchDir: SCRATCH_DIR, listChanged, cardsChanged })
 const link: RunnerLink = new RunnerLink({
   db,
   board,
@@ -159,6 +165,9 @@ const server = createServer((req, res) => {
   void api(req, res)
 })
 
+// Node gives up on a request that isn't all in after 5 minutes, which a big upload can take longer than.
+server.requestTimeout = 0
+
 const wss = new WebSocketServer({ noServer: true })
 // Transcript lines can be big (pasted images); runners send bigger ones as blanks (see sync.ts).
 const runnerWss = new WebSocketServer({ noServer: true, maxPayload: RUNNER_MAX_FRAME })
@@ -194,7 +203,7 @@ server.on('upgrade', (req, socket, head) => {
 
 // ── The hub's own machine: a runner in this process, over an in-memory link ──
 
-const runner = new Runner({ scratchDir: SCRATCH_DIR, dataDir: DATA_DIR, env: startEnv })
+const runner = new Runner({ scratchDir: SCRATCH_DIR, uploadsDir: UPLOADS_DIR, dataDir: DATA_DIR, env: startEnv })
 const [hubEnd, runnerEnd] = memoryLinks()
 // Before the hub's runner connects, so its first chat list has them.
 placement.importOlderChats(join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects'))

@@ -178,6 +178,7 @@ export function Messages(props: TranscriptProps & { nested?: boolean; folded?: b
             to={item.to}
             pastes={item.pastes}
             images={item.images}
+            uploads={item.uploads}
             card={view().extras.get(item)?.card}
             move={view().extras.get(item)?.move}
             context={[...(view().extras.get(item)?.chips.map(contextChip) ?? []), ...(item.comments?.map(commentChip) ?? [])]}

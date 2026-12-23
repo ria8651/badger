@@ -1,6 +1,7 @@
-import { For, Show, createSignal, type Component, type JSX } from 'solid-js'
-import { Columns3, FileText, GitFork, MessageSquare, PanelRight, X } from '../icons'
-import type { DraftComment } from '../../shared/protocol.ts'
+import { For, Index, Show, createSignal, type Component, type JSX } from 'solid-js'
+import { Columns3, File, FileText, GitFork, MessageSquare, PanelRight, X } from '../icons'
+import type { DraftComment, Upload } from '../../shared/protocol.ts'
+import type { Uploading } from '../uploads.ts'
 import { commentLabel } from '../comments.ts'
 import type { CardContext } from '../../shared/cardContext.ts'
 import type { Move, Place } from '../../shared/forkNote.ts'
@@ -10,16 +11,21 @@ import { STATUS_LABELS } from '../stores/cards.ts'
 import { Link } from '../router.tsx'
 import { Markdown } from './Markdown.tsx'
 import { viewImages } from './ImageViewer.tsx'
-import { plural } from './ui.tsx'
+import { formatBytes, plural } from '../format.ts'
 
 /**
- * Images as thumbnails, and big pastes, the card and other context Claude was
+ * Images as thumbnails, and files, big pastes, the card and other context Claude was
  * given with the prompt as chips. Clicking a chip shows what it holds
  * underneath; clicking an image opens the viewer.
  */
 export function Attachments(props: {
   pastes: string[]
   images: ShownImage[]
+  /** Files sent by path, not in the message. */
+  uploads?: (Pick<Upload, 'name' | 'size'> & { id?: string; path?: string })[]
+  /** Files still on their way to the hub. */
+  uploading?: Uploading[]
+  onRemoveUpload?: (id: string) => void
   card?: CardContext
   /** Where a fork moved to, as Claude was told. */
   move?: Move
@@ -139,6 +145,38 @@ export function Attachments(props: {
             </div>
           )}
         </For>
+        <For each={props.uploads}>
+          {(u) => (
+            <div class={`${chip} max-w-72 border-edge text-fg-3`} title={u.path ?? u.name}>
+              <span class="flex h-full min-w-0 items-center gap-1.5 pl-2 pr-2.5">
+                <File class="size-3.5 shrink-0" />
+                <span class="min-w-0 truncate">{u.name}</span>
+                <span class="shrink-0 tabular-nums opacity-70">{formatBytes(u.size)}</span>
+              </span>
+              <Show when={props.onRemoveUpload}>
+                <button type="button" class="-ml-1 flex h-full items-center pr-2 hover:text-fg" title="Remove" onClick={() => props.onRemoveUpload!(u.id!)}>
+                  <X class="size-3" />
+                </button>
+              </Show>
+            </div>
+          )}
+        </For>
+        {/* By index: each step of its progress is a new object. */}
+        <Index each={props.uploading}>
+          {(u) => (
+            <div class={`${chip} relative max-w-72 overflow-hidden border-edge text-fg-3`} title={u().name}>
+              <span class="absolute inset-y-0 left-0 bg-surface transition-[width]" style={{ width: `${u().progress * 100}%` }} />
+              <span class="relative flex h-full min-w-0 items-center gap-1.5 pl-2 pr-2.5">
+                <File class="size-3.5 shrink-0" />
+                <span class="min-w-0 truncate">{u().name}</span>
+                <span class="shrink-0 tabular-nums opacity-70">{Math.floor(u().progress * 100)}%</span>
+              </span>
+              <button type="button" class="relative -ml-1 flex h-full items-center pr-2 hover:text-fg" title="Cancel" onClick={() => u().cancel()}>
+                <X class="size-3" />
+              </button>
+            </div>
+          )}
+        </Index>
         <For each={props.comments}>
           {(c) => (
             <div class={`${chip} max-w-72 border-edge text-fg-3 hover:text-fg-2`}>

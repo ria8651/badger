@@ -2,6 +2,7 @@ import { parseCardContext, type CardContext } from '../../shared/cardContext.ts'
 import { splitMoveNote, splitSideNote, type Move } from '../../shared/forkNote.ts'
 import { splitGitNote } from '../../shared/gitNote.ts'
 import { splitComments, type SentComment } from '../../shared/comments.ts'
+import { isUserTagged, splitUploads, type SentUpload } from '../../shared/uploads.ts'
 import { unwrapPaste } from '../../shared/pastes.ts'
 import { sentToSubagentBy } from '../../shared/toSubagent.ts'
 import type { ImageAttachment, WireMessage } from '../../shared/protocol.ts'
@@ -21,7 +22,7 @@ export type ContentBlock = Block & { tool_use_id?: string; content?: unknown; is
 export type Item =
   /** `to`: the subagent it went to, for one the user sent a subagent through the chat. */
   /** `comments`: the comments on what Claude wrote that went with it (shared/comments.ts). */
-  | { kind: 'user'; text: string; pastes?: string[]; images?: ShownImage[]; comments?: SentComment[]; to?: string; command?: boolean }
+  | { kind: 'user'; text: string; pastes?: string[]; images?: ShownImage[]; uploads?: SentUpload[]; comments?: SentComment[]; to?: string; command?: boolean }
   /**
    * `id`: its message's uuid and which of its blocks, for comments on it to find it by. `streamed`: the API message it's
    * in, for what was shown of it while it streamed to be found by.
@@ -88,8 +89,9 @@ export function messageItems(m: WireMessage): Item[] {
     const output = commandOutput(raw)
     if (output !== undefined) return output ? [{ kind: 'output', text: output }] : []
     const { text: typed, pastes, images, command } = userText(m)
-    const { text, comments } = splitComments(typed)
-    return text || pastes.length || images.length || comments.length ? [{ kind: 'user', text, pastes, images, comments: comments.length ? comments : undefined, command }] : []
+    const { text: said, uploads } = splitUploads(typed)
+    const { text, comments } = splitComments(said)
+    return text || pastes.length || images.length || uploads.length || comments.length ? [{ kind: 'user', text, pastes, images, uploads, comments: comments.length ? comments : undefined, command }] : []
   }
   if (m.type === 'assistant') {
     const content = ((m.message as { content?: Block[] })?.content ?? []) as Block[]
@@ -470,8 +472,8 @@ export function userText(m: WireMessage): { text: string; pastes: string[]; imag
     return { text: args ? `${command[1]} ${args}` : command[1], pastes, images, command: true }
   }
   // Harness-injected content (system reminders, command output) is wrapped in tags.
-  // Comments are tagged too, but they're the user's (shared/comments.ts).
-  if (raw.trimStart().startsWith('<') && !raw.trimStart().startsWith('<comments>')) return { text: '', pastes, images }
+  // Comments and files are tagged too, but they're the user's.
+  if (raw.trimStart().startsWith('<') && !isUserTagged(raw)) return { text: '', pastes, images }
   return { text: raw, pastes, images }
 }
 
@@ -491,7 +493,7 @@ export function retryOf(messages: WireMessage[], prompt?: string): { at: string;
   const i = prompt ? messages.findIndex((m) => m.uuid === prompt) : -1
   if (i < 0) return undefined
   const at = messages.slice(0, i).findLast((m) => m.type === 'assistant' && !m.parent_tool_use_id && m.uuid)?.uuid
-  return at ? { at, text: splitComments(userText(messages[i]).text).text } : undefined
+  return at ? { at, text: splitComments(splitUploads(userText(messages[i]).text).text).text } : undefined
 }
 
 /** Why a turn stopped, from its result's subtype. */

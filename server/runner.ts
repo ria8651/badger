@@ -37,6 +37,7 @@ import { SessionManager } from './session.ts'
 import { TranscriptSync, projectsDir, writeTranscript } from './sync.ts'
 import { TERMINAL_INSTRUCTIONS, TERMINAL_SERVER, terminalOps } from './terminalTools.ts'
 import { Terminals } from './terminals.ts'
+import { writeUpload } from './uploads.ts'
 import { ContextReader, readAccount } from './usage.ts'
 import { baseChoices, setBase } from './base.ts'
 import { branchChoices, excludeWorktrees, gitPull, gitPush, gitStatus, gitSwitch, hasChanges, inaccessible, removeWorktree, rootOf, worktreeStatus } from './workspace.ts'
@@ -52,6 +53,8 @@ export interface RunnerOptions {
   /** Where new chats start by default. */
   /** Where folderless chats run. */
   scratchDir: string
+  /** Where files attached to messages go, for Claude to read. */
+  uploadsDir: string
   /** For the PTY host's socket and log. */
   dataDir: string
   /** Environment for terminals: the user's shell, minus what pnpm and Badger add. */
@@ -116,6 +119,7 @@ export class Runner implements RunnerApi {
             [TERMINAL_SERVER]: mcpServer(TERMINAL_SERVER, [...TERMINAL_INSTRUCTIONS, ...previewInstructions(this.local)].join('\n'), ops, ctx),
           },
           allowedTools: [...ops.filter((o) => o.autoAllow).map(toolName), MERGE_TOOL_NAME, ...REVIEW_GUIDE_TOOL_NAMES],
+          readable: [this.opts.uploadsDir],
           turnContext: () => this.hub.cardContext(sessionId),
           contextAdded: (text) => void this.hub.contextSeen(sessionId, text).catch(() => {}),
         }
@@ -249,6 +253,10 @@ export class Runner implements RunnerApi {
     if (!session.send(text, pastes, images)) throw new Error('Session is closed; try again')
   }
 
+  writeUpload(name: string, path: string | null, data: string): Promise<string> {
+    return writeUpload(this.opts.uploadsDir, name, path, Buffer.from(data, 'base64')).catch(badRequest)
+  }
+
   async command(sessionId: string, command: ChatCommand): Promise<ChatCommandReply> {
     const session = this.manager.get(sessionId)
     if (session) return session.command(command)
@@ -378,7 +386,7 @@ export class Runner implements RunnerApi {
     const to = absolutePath(toPath)
     const inside = (path: string) => within(path, from)
     // What Badger itself runs from, and where it starts chats, would be gone from under it.
-    if ([process.cwd(), homedir(), this.opts.scratchDir, this.opts.dataDir, projectsDir()].some(inside)) {
+    if ([process.cwd(), homedir(), this.opts.scratchDir, this.opts.uploadsDir, this.opts.dataDir, projectsDir()].some(inside)) {
       throw new BadRequest(`Badger keeps its own things in ${from}, so it can't move it`)
     }
     try {

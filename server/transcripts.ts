@@ -12,6 +12,7 @@ import {
   type SessionSummaryEntry,
 } from '@anthropic-ai/claude-agent-sdk'
 import type { WireMessage } from '../shared/protocol.ts'
+import { isUserTagged } from '../shared/uploads.ts'
 import { IMAGE_LINE, IMAGE_LINE_UUID } from './db.ts'
 import type { TranscriptFile, TranscriptLines, TranscriptState } from './runnerProtocol.ts'
 
@@ -470,20 +471,19 @@ function isPrompt(m: WireMessage): boolean {
   if (m.type !== 'user' || m.parent_tool_use_id || m.isMeta || m.isCompactSummary || !m.timestamp) return false
   const content = (m.message as { content?: unknown } | undefined)?.content
   // A slash command the user typed is a prompt too; other tagged text was added by Claude Code.
-  // Comments the user sent are tagged too (shared/comments.ts).
-  const typed = (text: string) => !text.trimStart().startsWith('<') || /^\s*<(command-(message|name)|comments)>/.test(text)
+  const typed = (text: string) => !text.trimStart().startsWith('<') || /^\s*<command-(message|name)>/.test(text) || isUserTagged(text)
   if (typeof content === 'string') return typed(content)
   return Array.isArray(content) && content.some((b) => b?.type === 'text' && typed(String(b.text)))
 }
 
 /**
  * What a chat is called: the title someone gave it, else Claude Code's summary, else how it started, up to any comments
- * that went with it (shared/comments.ts), which are tagged, and maybe cut off.
+ * or files that went with it (shared/comments.ts, shared/uploads.ts), which are tagged, and maybe cut off.
  */
 export const titleOf = (info: Pick<SDKSessionInfo, 'customTitle' | 'summary' | 'firstPrompt'> | undefined): string | undefined => {
   if (info?.customTitle || info?.summary) return info.customTitle || info.summary
   const first = info?.firstPrompt
-  return first && (first.split(/<comments>|<comment kind="/)[0].trim() || 'Comments')
+  return first && (first.split(/<comments>|<comment kind="|<uploads>/)[0].trim() || (first.trimStart().startsWith('<uploads>') ? 'Files' : 'Comments'))
 }
 
 /** The model a transcript's main agent last answered with: a model id, e.g. `claude-opus-5-5`. */

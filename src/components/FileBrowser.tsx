@@ -2,19 +2,10 @@ import { For, Show, createMemo, createResource, createSignal, onMount } from 'so
 import { Check, CornerLeftUp, Eye, EyeOff, File, Folder, FolderGit2, FolderPlus, House, Upload } from '../icons'
 import type { FileEntry, Listing } from '../../shared/protocol.ts'
 import { api } from '../api.ts'
+import { formatBytes } from '../format.ts'
 import { LOCAL } from '../machines.ts'
 import { Button, Dialog, DialogTitle, GhostButton, inputClass, ltr, plural } from './ui.tsx'
 
-/** Bytes as a short size, e.g. 1.2 GB. */
-export function formatBytes(bytes: number): string {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let i = 0
-  while (bytes >= 1000 && i < units.length - 1) {
-    bytes /= 1024
-    i++
-  }
-  return `${bytes < 10 && i ? bytes.toFixed(1) : Math.round(bytes)} ${units[i]}`
-}
 
 const join = (dir: string, name: string) => `${dir.replace(/\/$/, '')}/${name}`
 

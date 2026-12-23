@@ -49,8 +49,10 @@ const scratchDir = resolve(process.env.SCRATCH_DIR || join(homedir(), '.badger',
 const dataDir = resolve(args.data ?? join(homedir(), '.badger', 'runner'))
 mkdirSync(dataDir, { recursive: true })
 prepareScratch(scratchDir)
+const uploadsDir = resolve(process.env.UPLOADS_DIR || join(homedir(), '.badger', 'uploads'))
+mkdirSync(uploadsDir, { recursive: true })
 
-const runner = new Runner({ scratchDir, dataDir, env: shellEnv(process.env) })
+const runner = new Runner({ scratchDir, uploadsDir, dataDir, env: shellEnv(process.env) })
 let retries = 0
 let lastError = ''
 

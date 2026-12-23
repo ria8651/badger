@@ -291,6 +291,8 @@ const MIGRATIONS = [
      session_id TEXT PRIMARY KEY,
      note TEXT NOT NULL
    );`,
+  // Files attached to a draft, as JSON Upload[]; the hub holds the files themselves (server/hub/uploads.ts).
+  `ALTER TABLE session_drafts ADD COLUMN uploads TEXT;`,
 ]
 
 /** Who made a change. There are no users yet, so for now it's where the change came from. */

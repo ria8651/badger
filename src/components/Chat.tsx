@@ -40,6 +40,7 @@ import { buildView, within, type Index } from '../transcript/model.ts'
 import { NestedPane } from './NestedPane.tsx'
 import { UserMessage, WorktreeProgress, commentChip } from '../transcript/items.tsx'
 import { splitComments } from '../../shared/comments.ts'
+import { splitUploads } from '../../shared/uploads.ts'
 import { Workspace, type ChatPanes } from './Workspace.tsx'
 import { Loading, Notice, PaneBar, Segmented, modalOpen, touch } from './ui.tsx'
 import { FindBar } from './FindBar.tsx'
@@ -417,11 +418,11 @@ export function Chat(props: {
   }
 
   /** Forks a side chat (/btw) in the panel beside this one, asking it `question` if there is one. */
-  const askAside = (question: string, attachments: DraftAttachments = NO_ATTACHMENTS) => {
+  const askAside = (question: string, attachments: DraftAttachments = NO_ATTACHMENTS, uploads: string[] = []) => {
     const w = ws()
     if (!w) return showError("Couldn't start a side chat", 'This chat has no folder to open it beside yet.')
     if (!state.messages.length) return showError("Couldn't start a side chat", 'There’s nothing in this chat to ask about yet.')
-    const first = question ? { text: question, ...attachments, mode: mode(), model: model() } : {}
+    const first = question ? { text: question, ...attachments, uploads, mode: mode(), model: model() } : {}
     void startSideChat(w, props.sessionId, first).catch((err: Error) => showError("Couldn't start a side chat", err.message))
   }
 
@@ -432,7 +433,8 @@ export function Chat(props: {
   )
   createEffect(on(() => state.running, (running) => !running && void git.refresh(), { defer: true }))
 
-  const send = (text: string, attachments: DraftAttachments = NO_ATTACHMENTS) => {
+  /** `uploads`: the ids of the draft's that go with it. */
+  const send = (text: string, attachments: DraftAttachments = NO_ATTACHMENTS, uploads: string[] = []) => {
     if (state.gone || stranded()) return
     // Comments go with it, but for those on a plan still waiting, which go with its answer. A command can't come
     // after them, which would make it text, so with one they all wait for the next message.
@@ -454,12 +456,13 @@ export function Chat(props: {
       if (left.length !== now.length || left.some((c, i) => c !== now[i])) chat.editDraft({ attachments: { ...state.draft.attachments, comments: left } })
     }
     // A side chat's own /btw is just a message: side chats don't have side chats.
-    if (!props.embedded && /^\/btw(\s|$)/.test(text)) return (askAside(text.slice(4).trim(), attached), keep())
+    if (!props.embedded && /^\/btw(\s|$)/.test(text)) return (askAside(text.slice(4).trim(), attached, uploads), keep())
     // Nothing to send once the comments waiting for a plan's answer are kept back.
-    if (!text.trim() && !going.length && !attached.pastes.length && !attached.images.length) return keep()
+    if (!text.trim() && !going.length && !attached.pastes.length && !attached.images.length && !uploads.length) return keep()
     chat.send({
       text,
       ...attached,
+      uploads: uploads.length ? uploads : undefined,
       comments: going.length ? going : undefined,
       cwd: cwd(),
       machine: machine(),
@@ -887,8 +890,11 @@ export function Chat(props: {
 
 /** A message waiting for Claude's next break: your message as it'll appear, with ways to take it back. */
 function Queued(props: { message: QueuedMessage; onEdit: () => void; onRemove: () => void }) {
-  /** The comments that went with it as chips, as the transcript shows them. */
-  const shown = createMemo(() => splitComments(props.message.text))
+  /** The comments and files that went with it as chips, as the transcript shows them. */
+  const shown = createMemo(() => {
+    const { text, uploads } = splitUploads(props.message.text)
+    return { ...splitComments(text), uploads }
+  })
   const button = 'grid size-7 shrink-0 place-items-center rounded-md text-fg-3 transition-colors hover:bg-surface hover:text-fg-2 pointer-coarse:size-9'
   return (
     // Clamped shorter than in the transcript so a long one doesn't push the chat out of view above the composer.
@@ -896,6 +902,7 @@ function Queued(props: { message: QueuedMessage; onEdit: () => void; onRemove: (
       text={shown().text}
       pastes={props.message.pastes}
       images={props.message.images}
+      uploads={shown().uploads}
       context={shown().comments.map(commentChip)}
       class="mb-2"
       maxHeight="6lh"

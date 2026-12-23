@@ -1,4 +1,4 @@
-import { NO_ATTACHMENTS, hasAttachments, type Draft, type StartAt } from '../shared/protocol.ts'
+import { NO_ATTACHMENTS, hasAttachments, type Draft, type StartAt, type Upload } from '../shared/protocol.ts'
 import type { Actor, Database } from './db.ts'
 
 const UNTYPED_DRAFT_MS = 7 * 24 * 60 * 60 * 1000
@@ -39,29 +39,30 @@ export class ChatMeta {
   }
 
   draft(sessionId: string): Draft {
-    const row = this.db.sql.prepare('SELECT text, attachments, machine, cwd, worktree FROM session_drafts WHERE session_id = ?').get(sessionId) as
-      | { text: string; attachments: string | null; machine: string | null; cwd: string | null; worktree: number }
+    const row = this.db.sql.prepare('SELECT text, attachments, uploads, machine, cwd, worktree FROM session_drafts WHERE session_id = ?').get(sessionId) as
+      | { text: string; attachments: string | null; uploads: string | null; machine: string | null; cwd: string | null; worktree: number }
       | undefined
     return {
       text: row?.text ?? '',
       attachments: row?.attachments ? JSON.parse(row.attachments) : NO_ATTACHMENTS,
+      uploads: row?.uploads ? JSON.parse(row.uploads) : [],
       ...(row?.machine ? { start: startAt(row as StartRow) } : {}),
     }
   }
 
   /** Replaces a chat's draft. One with nothing in it is deleted rather than stored. */
   setDraft(sessionId: string, draft: Draft): void {
-    const { text, attachments, start } = draft
+    const { text, attachments, uploads, start } = draft
     const attached = hasAttachments(attachments)
-    if (!text && !attached && !start) this.db.sql.prepare('DELETE FROM session_drafts WHERE session_id = ?').run(sessionId)
+    if (!text && !attached && !uploads.length && !start) this.db.sql.prepare('DELETE FROM session_drafts WHERE session_id = ?').run(sessionId)
     else
       this.db.sql
         .prepare(
-          `INSERT INTO session_drafts (session_id, text, attachments, machine, cwd, worktree, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(session_id) DO UPDATE SET text = excluded.text, attachments = excluded.attachments, machine = excluded.machine,
+          `INSERT INTO session_drafts (session_id, text, attachments, uploads, machine, cwd, worktree, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(session_id) DO UPDATE SET text = excluded.text, attachments = excluded.attachments, uploads = excluded.uploads, machine = excluded.machine,
              cwd = excluded.cwd, worktree = excluded.worktree, updated_at = excluded.updated_at`,
         )
-        .run(sessionId, text, attached ? JSON.stringify(attachments) : null, start?.machine ?? null, start?.cwd ?? null, start?.worktree ? 1 : 0, Date.now())
+        .run(sessionId, text, attached ? JSON.stringify(attachments) : null, uploads.length ? JSON.stringify(uploads) : null, start?.machine ?? null, start?.cwd ?? null, start?.worktree ? 1 : 0, Date.now())
   }
 
   /**
@@ -69,27 +70,35 @@ export class ChatMeta {
    * chat that hasn't started will run. Attachments are counted, not read, since images can be big; one that can't be
    * read counts as none, rather than keeping every chat from being listed.
    */
-  typedDrafts(): { sessionId: string; text: string; pastes: number; images: number; start?: StartAt; updatedAt: number }[] {
+  typedDrafts(): { sessionId: string; text: string; pastes: number; images: number; upload?: string; start?: StartAt; updatedAt: number }[] {
     const count = (path: string) => `CASE WHEN json_valid(attachments) THEN coalesce(json_array_length(attachments, '${path}'), 0) ELSE 0 END`
     const rows = this.db.sql
       .prepare(
-        `SELECT session_id, substr(text, 1, 500) AS text, machine, cwd, worktree, updated_at, ${count('$.pastes')} AS pastes, ${count('$.images')} AS images
-         FROM session_drafts WHERE text != '' OR attachments IS NOT NULL`,
+        `SELECT session_id, substr(text, 1, 500) AS text, machine, cwd, worktree, updated_at, ${count('$.pastes')} AS pastes, ${count('$.images')} AS images,
+           CASE WHEN json_valid(uploads) THEN json_extract(uploads, '$[0].name') END AS upload
+         FROM session_drafts WHERE text != '' OR attachments IS NOT NULL OR uploads IS NOT NULL`,
       )
-      .all() as ({ session_id: string; text: string; pastes: number; images: number; updated_at: number } & StartRow)[]
+      .all() as ({ session_id: string; text: string; pastes: number; images: number; upload: string | null; updated_at: number } & StartRow)[]
     return rows.map((r) => ({
       sessionId: r.session_id,
       text: r.text,
       pastes: r.pastes,
       images: r.images,
+      upload: r.upload ?? undefined,
       ...(r.machine ? { start: startAt(r) } : {}),
       updatedAt: r.updated_at,
     }))
   }
 
+  /** The ids of every draft's uploads. */
+  draftUploads(): Set<string> {
+    const rows = this.db.sql.prepare('SELECT uploads FROM session_drafts WHERE uploads IS NOT NULL').all() as { uploads: string }[]
+    return new Set(rows.flatMap((r) => (JSON.parse(r.uploads) as Upload[]).map((u) => u.id)))
+  }
+
   /** Drafts with nothing typed, only where a chat that never started was to run, once they're a week old. */
   private dropUntypedDrafts(): void {
-    this.db.sql.prepare("DELETE FROM session_drafts WHERE text = '' AND attachments IS NULL AND updated_at < ?").run(Date.now() - UNTYPED_DRAFT_MS)
+    this.db.sql.prepare("DELETE FROM session_drafts WHERE text = '' AND attachments IS NULL AND uploads IS NULL AND updated_at < ?").run(Date.now() - UNTYPED_DRAFT_MS)
   }
 
   unreadIds(): Set<string> {

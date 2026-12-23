@@ -48,6 +48,7 @@ const CLIENT_EVENT = z.discriminatedUnion('type', [
     sessionId: z.string().regex(UUID, 'sessionId must be a UUID'),
     text: z.string(),
     ...attachments.shape,
+    uploads: z.array(z.string()).optional(),
     cwd: z.string().optional(),
     machine: z.string().optional(),
     mode: mode.optional(),

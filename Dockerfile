@@ -58,6 +58,7 @@ ENV NODE_ENV=production \
     SHELL=/bin/bash \
     DATA_DIR=/badger/data \
     SCRATCH_DIR=/badger/scratch \
+    UPLOADS_DIR=/badger/uploads \
     BADGER_CHROMIUM=/usr/bin/chromium \
     NODE_PATH=/usr/local/lib/node_modules
 USER node

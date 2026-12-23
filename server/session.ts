@@ -42,6 +42,8 @@ type Listener = (event: ServerEvent) => void
 export interface SessionTools {
   mcpServers: Record<string, McpServerConfig>
   allowedTools: string[]
+  /** Folders outside its own it can read without asking. */
+  readable: string[]
   /** Text to add to the conversation alongside the user's next message, if any. Asking doesn't count it as added. */
   turnContext?: () => Promise<string | undefined>
   /** The turn's context has gone in. If this is lost on the way, it goes in again next turn. */
@@ -152,6 +154,7 @@ export class LiveSession {
         worktree: opts.worktree,
         mcpServers: opts.tools.mcpServers,
         allowedTools: opts.tools.allowedTools,
+        readable: opts.tools.readable,
         env: opts.tools.env,
         canUseTool: this.permissions.canUseTool,
         hooks: {

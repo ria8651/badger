@@ -5,6 +5,7 @@ import type { CardContext } from '../../shared/cardContext.ts'
 import type { Move } from '../../shared/forkNote.ts'
 import type { CardStatus, WorktreeStep } from '../../shared/protocol.ts'
 import { basename } from '../folders.ts'
+import type { SentUpload } from '../../shared/uploads.ts'
 import type { ShownImage } from '../images.ts'
 import { Link } from '../router.tsx'
 import { STATUS_LABELS } from '../stores/cards.ts'
@@ -309,6 +310,7 @@ export function UserMessage(props: {
   command?: boolean
   pastes?: string[]
   images?: ShownImage[]
+  uploads?: SentUpload[]
   card?: CardContext
   /** Where a fork moved to, as Claude was told with this message. */
   move?: Move
@@ -337,10 +339,11 @@ export function UserMessage(props: {
             <span class="truncate">To {props.to}</span>
           </div>
         </Show>
-        <Show when={props.pastes?.length || props.images?.length || props.card || props.move || props.context?.length}>
+        <Show when={props.pastes?.length || props.images?.length || props.uploads?.length || props.card || props.move || props.context?.length}>
           <Attachments
             pastes={props.pastes ?? []}
             images={props.images ?? []}
+            uploads={props.uploads}
             card={props.card}
             move={props.move}
             context={props.context}

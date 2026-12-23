@@ -1,6 +1,7 @@
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { extname, join } from 'node:path'
+import type { Readable } from 'node:stream'
 import { BadRequest, message } from '../errors.ts'
 
 /** A request to one of the routes. */
@@ -10,6 +11,8 @@ export interface Request {
   params: string[]
   /** The body, parsed; {} when there's none. */
   json(): Promise<any>
+  /** The body as it comes, for one that's a file. */
+  body: Readable
   /** From a browser on this machine (see `fromHere`), so what it opens, like a Finder window, opens in front of you. */
   local: boolean
 }
@@ -105,7 +108,7 @@ export function httpHandler(
           if (m !== method) continue
           const match = typeof path === 'string' ? (path === url.pathname ? [path] : null) : url.pathname.match(path)
           if (!match) continue
-          const reply = await handler({ url, params: match.slice(1), json: () => readJson(req), local: fromHere(req) })
+          const reply = await handler({ url, params: match.slice(1), json: () => readJson(req), body: req, local: fromHere(req) })
           if (Array.isArray(reply)) return json(...reply)
           res.writeHead(reply.status, reply.headers)
           return void res.end(reply.data)

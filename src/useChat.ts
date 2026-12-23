@@ -250,6 +250,7 @@ export function createChat(sessionId: string, start?: () => StartAt | undefined)
   }
 
   return {
+    sessionId,
     state,
     ...chatCommands(sessionId),
     clearError: () => setState('error', null),

@@ -71,6 +71,7 @@ export const api = {
   unarchive: (sessionId: string) => request<void>('DELETE', `/api/sessions/${sessionId}/archive`),
   /** Empties a chat's draft; one that hasn't started is gone then. */
   discardDraft: (sessionId: string) => request<void>('DELETE', `/api/sessions/${sessionId}/draft`),
+  removeUpload: (sessionId: string, id: string) => request<void>('DELETE', `/api/sessions/${sessionId}/uploads/${id}`),
   rename: (sessionId: string, title: string) => request<void>('PUT', `/api/sessions/${sessionId}/title`, { title }),
   suggestTitle: (sessionId: string) => request<{ title: string }>('POST', `/api/sessions/${sessionId}/title/suggest`),
   /** A copy of the chat up to the end of the turn `at`, here or somewhere else. Returns the new chat's id. */
@@ -79,7 +80,7 @@ export const api = {
   /** The diff review of a folder's changes: the open one there, or a new one, told what the chat it's started `from` was asked. Returns its id. */
   startReview: (to: { cwd: string; machine?: string; from?: string; card?: number }) => request<{ sessionId: string }>('POST', '/api/reviews', to),
   /** A side chat under this one, forked in place, sent `text` if given. Returns the side chat's id. */
-  btw: (sessionId: string, first: { text?: string; pastes?: string[]; images?: ImageAttachment[]; mode?: PermissionMode; model?: string }) =>
+  btw: (sessionId: string, first: { text?: string; pastes?: string[]; images?: ImageAttachment[]; uploads?: string[]; mode?: PermissionMode; model?: string }) =>
     request<{ sessionId: string }>('POST', `/api/sessions/${sessionId}/btw`, first),
   cards: () => get<Card[]>('/api/cards'),
   createCard: (card: { title: string; description?: string; status?: CardStatus; parentId?: number | null }) => request<Card>('POST', '/api/cards', card),

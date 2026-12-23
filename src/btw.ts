@@ -32,7 +32,7 @@ const count = (parent: string, by: number) => setForking((f) => ({ ...f, [parent
 export async function startSideChat(
   ws: Ws,
   parent: string,
-  first: Partial<DraftAttachments> & { text?: string; mode?: PermissionMode; model?: string } = {},
+  first: Partial<DraftAttachments> & { text?: string; uploads?: string[]; mode?: PermissionMode; model?: string } = {},
 ): Promise<string> {
   openView(ws, btwView(parent))
   count(parent, 1)

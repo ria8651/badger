@@ -34,6 +34,8 @@ export function sdkOptions(o: {
   mcpServers: Record<string, McpServerConfig>
   /** Tools that skip the permission prompt, allowed from PreToolUse. */
   allowedTools: string[]
+  /** Folders outside `cwd` it can read without asking. */
+  readable: string[]
   env?: Record<string, string>
   canUseTool: CanUseTool
   hooks: ProcessHooks
@@ -41,6 +43,7 @@ export function sdkOptions(o: {
   const { hooks } = o
   return {
     cwd: o.cwd,
+    additionalDirectories: o.readable,
     ...(o.resume ? { resume: o.id } : { sessionId: o.id }),
     permissionMode: o.mode,
     ...(o.model && o.model !== 'default' ? { model: o.model } : {}),

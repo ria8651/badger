@@ -3,6 +3,7 @@ import { ArrowUp, ChevronDown, ListChevronsDownUp, ListChevronsUpDown, Paperclip
 import { isLongPaste } from '../../shared/pastes.ts'
 import { IMAGE_EXTENSIONS, NO_ATTACHMENTS, type Card, type DraftAttachments, type PermissionMode } from '../../shared/protocol.ts'
 import { api } from '../api.ts'
+import { uploadFile, uploadingIn } from '../uploads.ts'
 import { quickActions } from '../actions.ts'
 import { isScratch } from '../folders.ts'
 import { readImage } from '../images.ts'
@@ -41,7 +42,7 @@ export interface ComposerControls {
 }
 
 /**
- * Where a message is written: text, pasted and dropped images, big pastes and files from the server, with the
+ * Where a message is written: text, pasted and dropped images and files, big pastes and files from the server, with the
  * mode and model beside it. What's typed is saved as a draft on the server after a pause in typing, and someone
  * else's edit to the draft never overwrites what's typed here and not yet saved.
  */
@@ -63,7 +64,8 @@ export function Composer(props: {
   pendingCard?: { card: Card }
   /** Whether something's running that Ctrl+B can leave to the background. */
   canBackground: () => boolean
-  onSubmit: (text: string, attachments: DraftAttachments) => void
+  /** `uploads`: the ids of the draft's that go with it. */
+  onSubmit: (text: string, attachments: DraftAttachments, uploads?: string[]) => void
   ref?: (controls: ComposerControls) => void
   /** What's stacked above the composer, prompts and queued messages, which its completions cover while open. */
   above?: () => HTMLElement | undefined
@@ -75,10 +77,13 @@ export function Composer(props: {
   const attach = (change: (a: DraftAttachments) => DraftAttachments) => props.chat.editDraft({ attachments: change(attached()) })
   const pastes = () => attached().pastes
   const images = () => attached().images
+  const uploads = () => state.draft.uploads
+  /** Files not all on the hub yet, which sending waits for. */
+  const uploading = () => uploadingIn(props.chat.sessionId)
   /** Comments on what Claude wrote, which go with the message. */
   const comments = () => attached().comments ?? []
   const commenting = useComments()
-  const hasInput = () => !!text().trim() || pastes().length > 0 || images().length > 0 || comments().length > 0
+  const hasInput = () => !!text().trim() || pastes().length > 0 || images().length > 0 || uploads().length > 0 || uploading().length > 0 || comments().length > 0
   let root!: HTMLDivElement
   let prompt: PromptInputControls | undefined
   let picker!: HTMLInputElement
@@ -134,7 +139,8 @@ export function Composer(props: {
   props.ref?.({ focus: () => prompt?.focus(), flush, quote, insert })
 
   const submit = () => {
-    if (!hasInput()) return
+    if (!hasInput() || uploading().length) return
+    const files = uploads().map((u) => u.id)
     const message = text().trim()
     const attachments = attached()
     clearTimeout(saveTimer)
@@ -143,7 +149,7 @@ export function Composer(props: {
     prompt?.setText('')
     // Cleared before it's sent, so what sending keeps back for later, e.g. comments on a plan still waiting, stays.
     props.chat.clearDraft()
-    props.onSubmit(message, attachments)
+    props.onSubmit(message, attachments, files)
   }
 
   const pickAction = (action: string) => {
@@ -152,10 +158,18 @@ export function Composer(props: {
     else props.onSubmit(action, NO_ATTACHMENTS)
   }
 
-  /** Adds the images among these files, and says whether there were any. */
-  const addImages = (files: Iterable<File>) => {
-    const found = [...files].filter((f) => f.type.startsWith('image/'))
-    for (const f of found) void readImage(f).then((image) => image && attach((a) => ({ ...a, images: [...a.images, image] })))
+  /** Attaches files, and says whether there were any: images go in the message, for Claude to see; anything else is uploaded, for it to read. */
+  const addFiles = (files: Iterable<File>) => {
+    const found = [...files]
+    const { chat } = props
+    for (const f of found) {
+      void readImage(f).then((image) => {
+        if (image) return attach((a) => ({ ...a, images: [...a.images, image] }))
+        // So a chat that hasn't started keeps where it will run with it, as with what's typed.
+        chat.editDraft({})
+        return uploadFile(chat.sessionId, f).catch((e: Error) => showError(`Couldn't attach ${f.name}`, e.message, root))
+      })
+    }
     return found.length > 0
   }
   /**
@@ -168,7 +182,7 @@ export function Composer(props: {
       const name = path.split('/').pop()!
       api
         .fileBlob(path, props.machine)
-        .then((blob) => addImages([new File([blob], name, { type: blob.type })]))
+        .then((blob) => addFiles([new File([blob], name, { type: blob.type })]))
         .catch((e: Error) => showError(`Couldn't attach ${name}`, e.message, root))
     }
     const dir = props.cwd && !isScratch(props.cwd) ? `${props.cwd}/` : undefined
@@ -198,7 +212,7 @@ export function Composer(props: {
         setDragging(false)
         if (!e.dataTransfer?.files.length) return
         e.preventDefault()
-        addImages(e.dataTransfer.files)
+        addFiles(e.dataTransfer.files)
         prompt?.focus()
       }}
     >
@@ -213,10 +227,13 @@ export function Composer(props: {
           onClose={() => setMore(false)}
         />
       </Show>
-      <Show when={pastes().length || images().length || comments().length || props.pendingCard}>
+      <Show when={pastes().length || images().length || uploads().length || uploading().length || comments().length || props.pendingCard}>
         <Attachments
           pastes={pastes()}
           images={images()}
+          uploads={uploads()}
+          uploading={uploading()}
+          onRemoveUpload={(id) => void api.removeUpload(props.chat.sessionId, id).catch((e: Error) => showError("Couldn't remove it", e.message, root))}
           comments={comments()}
           onShowComment={commenting?.show}
           onRemoveComment={(id) => attach((a) => ({ ...a, comments: a.comments?.filter((c) => c.id !== id) }))}
@@ -238,10 +255,12 @@ export function Composer(props: {
         onInput={edit}
         onSubmit={submit}
         onPaste={(e) => {
-          // Images and big pastes become attachments, so the composer stays editable.
-          // Office apps copy text with a picture of it too; the text is what's wanted then.
+          // Files and big pastes become attachments, so the composer stays editable.
+          // Office apps copy text with a picture of it too; the text is what's wanted then. Other files come with
+          // their names as text.
           const pasted = e.clipboardData?.getData('text/plain')
-          if (!pasted) return !!e.clipboardData && addImages(e.clipboardData.files)
+          const files = [...(e.clipboardData?.files ?? [])]
+          if (!pasted || files.some((f) => !f.type.startsWith('image/'))) return addFiles(files)
           if (!isLongPaste(pasted)) return false
           attach((a) => ({ ...a, pastes: [...a.pastes, pasted] }))
           return true
@@ -298,11 +317,10 @@ export function Composer(props: {
         <input
           ref={picker}
           type="file"
-          accept="image/*"
           multiple
           class="hidden"
           onChange={(e) => {
-            addImages(e.currentTarget.files ?? [])
+            addFiles(e.currentTarget.files ?? [])
             e.currentTarget.value = ''
             prompt?.focus()
           }}
@@ -338,7 +356,7 @@ export function Composer(props: {
           <Show
             when={props.working && !hasInput()}
             fallback={
-              <IconButton onClick={submit} disabled={!hasInput()} title="Send (Enter)">
+              <IconButton onClick={submit} disabled={!hasInput() || uploading().length > 0} title={uploading().length ? 'Waiting for files to upload' : 'Send (Enter)'}>
                 <ArrowUp class="size-4" />
               </IconButton>
             }
