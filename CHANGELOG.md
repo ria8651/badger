@@ -1,14 +1,18 @@
 # Changelog
 
-## 0.8.0 — 2026-12-23
+## 0.8.0 — 2026-12-28
 
 ### New
 
+- **Attach any file** to a message: drop, paste or pick it. Claude gets it on the chat's machine and can read it without asking.
+- **Next steps.** When a turn of work leaves you a decision, Claude ends it with a short recap and one question, with buttons that answer it in one press.
+- **Suggested messages.** The empty composer shows a guess at what you'll say next. Press Enter to send it, or Tab to edit it first.
 - **Move a chat to another folder** from its header. Claude is told it moved, and its side chats and child chats come along.
 - **Check for Updates** in Settings → What's new, on Linux installs and in the Mac app.
 
 ### Improved
 
+- When Claude uses a page in a preview, you can watch its cursor move, click and type.
 - Copying or quoting across rendered Markdown in a chat gives you the Markdown it was written in.
 - The changelog in Settings shows as formatted Markdown.
 
