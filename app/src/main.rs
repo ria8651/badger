@@ -9,6 +9,7 @@ mod drive;
 #[cfg(feature = "driver")]
 mod driver;
 mod frames;
+mod fullscreen;
 mod node;
 mod notification;
 mod runner;
@@ -44,6 +45,7 @@ fn main() {
         ])
         .setup(|app| {
             notification::setup(app.handle());
+            fullscreen::watch(app.handle());
             let window = window::build(app.handle(), None, None)?;
             connection::remember_loading_page(app.handle(), window.url()?);
             connection::open(app.handle());
