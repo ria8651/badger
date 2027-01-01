@@ -527,8 +527,8 @@ export function lastContext(messages: WireMessage[]): number | undefined {
 }
 
 /**
- * What a turn can be forked after: Claude's reply, or a tool's result, where a tool ended the turn (wrap_up's
- * next-step box). Forking before the result would leave its call without one.
+ * What a turn can be forked after: Claude's reply, or a tool's result, where a tool ended the turn (as
+ * wrap_up's next-step box did up to 0.8.0). Forking before the result would leave its call without one.
  */
 function turnEntry(m: WireMessage): boolean {
   if (!m.uuid || m.parent_tool_use_id) return false

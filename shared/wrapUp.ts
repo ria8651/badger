@@ -1,7 +1,7 @@
 /**
- * The next-step box: what Claude leaves at the end of a turn of work with the wrap_up tool. A short recap, and when
- * the turn leaves the user a decision, one question with a button or two that answer it. A click sends the button's
- * label as the user's next message, so answering takes one press.
+ * The next-step box: what Claude leaves with the wrap_up tool at the end of a turn that leaves the user a decision. A
+ * short recap, and one question with a button or two that answer it. A click sends the button's label as the user's
+ * next message, so answering takes one press.
  */
 
 export const WRAP_UP_TOOL = 'wrap_up'

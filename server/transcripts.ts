@@ -454,7 +454,7 @@ function withTurnResults(messages: WireMessage[]): WireMessage[] {
       close()
       start = m
     } else if (start && (m.type === 'assistant' || hasToolResult(m)) && !m.parent_tool_use_id) {
-      // A turn can end on a tool's result, when the tool ends it (wrap_up's next-step box): forking there keeps the call whole.
+      // A turn can end on a tool's result, when the tool ends it (as wrap_up's next-step box did up to 0.8.0): forking there keeps the call whole.
       last = m
       // One API call is split into a line per content block, all sharing its id and usage.
       const msg = m.message as { id?: string; usage?: Usage } | undefined
