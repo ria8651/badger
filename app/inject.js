@@ -20,6 +20,8 @@
     startDrag: () => invoke('plugin:window|start_dragging'),
     toggleZoom: () => invoke('plugin:window|internal_toggle_maximize'),
     placeTrafficLights: (left, middle) => invoke('place_traffic_lights', { left, middle }),
+    isFullScreen: () => invoke('plugin:window|is_fullscreen'),
+    onFullScreen: (listener) => (fullScreenListener = listener),
     updateReady: () => invoke('update_ready'),
     updateInfo: () => invoke('update_info'),
     // Not through invoke, which swallows errors: the page says why a check failed.
@@ -29,9 +31,12 @@
     onFrameFailed: (listener) => (frameListeners.add(listener), () => frameListeners.delete(listener)),
   }
   let updateListener
+  let fullScreenListener
   const frameListeners = new Set()
   // The app calls this when a frame in the page can't load (app/src/frames.rs), which WebKit otherwise leaves blank.
   window.__badgerFrameFailed = (failure) => frameListeners.forEach((listener) => listener(failure))
+  // The app calls this as the window goes in and out of full screen (app/src/fullscreen.rs).
+  window.__badgerFullScreen = (on) => fullScreenListener?.(on)
   // The app calls this once an update's downloaded.
   window.__badgerUpdateReady = (version) => updateListener?.(version)
   // The app calls this once a notification is clicked.

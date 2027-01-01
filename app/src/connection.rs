@@ -28,7 +28,8 @@ use crate::{
 };
 
 /// What Badger's page may ask of the app, wherever it's served from (capabilities/default.json says so for localhost).
-const PAGE_PERMISSIONS: [&str; 10] = [
+const PAGE_PERMISSIONS: [&str; 11] = [
+    "core:window:allow-is-fullscreen",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
     "allow-set-badge",

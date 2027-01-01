@@ -19,6 +19,10 @@ interface BadgerApp {
   toggleZoom(): void
   /** Puts the traffic lights in the sidebar's bar: in from its left edge, and centred on its middle, in points. */
   placeTrafficLights(left: number, middle: number): void
+  /** Whether the window's in full screen, where there are no traffic lights. Not in 0.8.0 or before. */
+  isFullScreen?(): Promise<boolean | undefined>
+  /** Calls `listener` once the window's in full screen, and as it starts to leave. Not in 0.8.0 or before. */
+  onFullScreen?(listener: (on: boolean) => void): void
   /** The version of an update that's downloaded and waiting to be installed, if there is one. */
   updateReady(): Promise<string | null | undefined>
   /** The update waiting, to show before restarting into it. Not in apps before 0.6.0. */
@@ -168,6 +172,15 @@ const DRAG = '.bar, [data-drag-window]'
 const NOT_DRAG = 'button, a, input, textarea, select, label, [contenteditable="true"], [role], [draggable="true"], .xterm'
 
 // ── The traffic lights: in the sidebar's bar, which moves with the theme's frame (its margin around the panes) ──
+
+/** Whether the traffic lights are in the sidebar's bar: in the app, except in full screen, where macOS hides them. */
+const [trafficLights, setTrafficLights] = createSignal(!!app)
+export { trafficLights }
+if (app) {
+  // It may be in full screen already, if the page reloaded.
+  void app.isFullScreen?.().then((on) => on && setTrafficLights(false))
+  app.onFullScreen?.((on) => setTrafficLights(!on))
+}
 
 if (app) {
   /** Says where the bar is, once it's there; true when it was. */

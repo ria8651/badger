@@ -13,7 +13,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 mac-notification-sys = "0.6"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSDictionary", "NSObject", "NSString", "NSUserNotification"] }
+objc2-foundation = { version = "0.3", features = ["NSDictionary", "NSNotification", "NSObject", "NSOperation", "NSString", "NSUserNotification", "block2"] }
+block2 = "0.6"
 libc = "0.2"
 tauri-plugin-dialog = "2"
 security-framework = "3.7.0"
@@ -21,8 +22,7 @@ tauri-plugin-updater = "2"
 # For the test build's driver (src/driver.rs) only.
 objc2-app-kit = { version = "0.3", optional = true, features = ["NSBitmapImageRep", "NSImage", "NSImageRep"] }
 objc2-web-kit = { version = "0.3", optional = true, features = ["block2", "objc2-app-kit", "WKContentWorld", "WKFrameInfo", "WKSnapshotConfiguration", "WKWebView"] }
-block2 = { version = "0.6", optional = true }
 
 [features]
 # A control server for driving the app in tests (scripts/app-test.mjs). Never in a release build.
-driver = ["dep:objc2-app-kit", "dep:objc2-web-kit", "dep:block2", "objc2-foundation/NSData", "objc2-foundation/NSError"]
+driver = ["dep:objc2-app-kit", "dep:objc2-web-kit", "objc2-foundation/NSData", "objc2-foundation/NSError"]
