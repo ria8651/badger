@@ -220,7 +220,7 @@ export function Messages(props: TranscriptProps & { nested?: boolean; folded?: b
         )
       }
       case 'wrapup': {
-        // Open, it's above the composer (NextStep); once answered, what was said to it shows here.
+        // Open, it's above the composer (NextStep); once answered with a button, the question and answer show here.
         const result = () => index().results.get(item.id)
         return (
           <Show

@@ -6,7 +6,7 @@ import { splitUploads, type SentUpload } from '../../shared/uploads.ts'
 import { unwrapPaste } from '../../shared/pastes.ts'
 import { sentToSubagentBy } from '../../shared/toSubagent.ts'
 import type { ImageAttachment, WireMessage } from '../../shared/protocol.ts'
-import { WRAP_UP_TOOL_NAME } from '../../shared/wrapUp.ts'
+import { WRAP_UP_TOOL_NAME, readWrapUp } from '../../shared/wrapUp.ts'
 import type { ShownImage } from '../images.ts'
 import type { Task } from '../tasks.ts'
 import type { ToolContext, ToolResult } from '../components/ToolCard.tsx'
@@ -259,7 +259,7 @@ export function buildView(messages: WireMessage[], nested: boolean) {
   let interrupt = false
   let errorShown = false
   let fallback: string | undefined
-  // What the user said next after each next-step box, which a click on one of its buttons sends.
+  // The button that answered each next-step box: a click sends its label as the user's next message. Anything else said next isn't an answer to it.
   const answers = new Map<Item, string>()
   let unanswered: Item[] = []
   let turnOver = false
@@ -290,7 +290,7 @@ export function buildView(messages: WireMessage[], nested: boolean) {
     if (turnOver && m.type === 'assistant' && !m.parent_tool_use_id) unanswered = []
     for (const i of items) if (i.kind === 'wrapup') unanswered.push(i)
     if (first?.kind === 'user' && unanswered.length) {
-      for (const box of unanswered) answers.set(box, first.text)
+      for (const box of unanswered) if (box.kind === 'wrapup' && readWrapUp(box.input).replies.includes(first.text)) answers.set(box, first.text)
       unanswered = []
     }
     if (first?.kind === 'user') turnOver = false

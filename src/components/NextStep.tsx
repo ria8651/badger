@@ -79,13 +79,13 @@ export function NextStep(props: { item: Extract<Item, { kind: 'wrapup' }>; onRep
   )
 }
 
-/** In the transcript, once answered: the question and what was said to it. */
+/** In the transcript, once answered with one of its buttons: the question and the button. */
 export function NextStepAnswered(props: { input: Record<string, unknown>; answer: string }) {
   return (
     <Show when={readWrapUp(props.input).ask}>
       {(ask) => (
         <p class="my-4 text-ui text-fg-3">
-          {ask()} <span class="text-fg-2">→ {props.answer || '(no text)'}</span>
+          {ask()} <span class="text-fg-2">→ {props.answer}</span>
         </p>
       )}
     </Show>
