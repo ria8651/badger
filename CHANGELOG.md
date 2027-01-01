@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.1 — 2027-01-01
+
+### Improved
+
+- Turns that leave you nothing to decide finish a little sooner: Claude only prepares a next step when it has a question for you.
+- In full screen on macOS, the sidebar shows Badger's logo where the traffic lights were.
+
+### Fixed
+
+- Claude's full closing message shows when a turn ends with a next-step question. Before, you could get only a short summary of it.
+- A message you type after a next-step question no longer shows as your answer to it. The question stays in the chat, and an answer shows only when you press one of its buttons.
+
 ## 0.8.0 — 2026-12-28
 
 ### New
