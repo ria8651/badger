@@ -259,8 +259,9 @@ export function buildView(messages: WireMessage[], nested: boolean) {
   let interrupt = false
   let errorShown = false
   let fallback: string | undefined
-  // The button that answered each next-step box: a click sends its label as the user's next message. Anything else said next isn't an answer to it.
-  const answers = new Map<Item, string>()
+  // The next-step boxes the user has spoken since, each with the button that answered it: a click sends its label as
+  // the user's next message. Anything else said next may not be an answer to it, so there's no button.
+  const answers = new Map<Item, string | undefined>()
   let unanswered: Item[] = []
   let turnOver = false
   // Each compaction's summary.
@@ -290,7 +291,7 @@ export function buildView(messages: WireMessage[], nested: boolean) {
     if (turnOver && m.type === 'assistant' && !m.parent_tool_use_id) unanswered = []
     for (const i of items) if (i.kind === 'wrapup') unanswered.push(i)
     if (first?.kind === 'user' && unanswered.length) {
-      for (const box of unanswered) if (box.kind === 'wrapup' && readWrapUp(box.input).replies.includes(first.text)) answers.set(box, first.text)
+      for (const box of unanswered) answers.set(box, box.kind === 'wrapup' ? readWrapUp(box.input).replies.find((r) => r === first.text) : undefined)
       unanswered = []
     }
     if (first?.kind === 'user') turnOver = false

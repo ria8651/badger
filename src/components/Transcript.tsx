@@ -15,7 +15,7 @@ import { parsePartialJson } from '../partialJson.ts'
 import { Segments } from '../transcript/segments.tsx'
 import { LiveDot, compact, plural } from './ui.tsx'
 import { WRAP_UP_TOOL_NAME } from '../../shared/wrapUp.ts'
-import { NextStepAnswered } from './NextStep.tsx'
+import { NextStepAsked } from './NextStep.tsx'
 
 type TranscriptProps = {
   messages: WireMessage[]
@@ -220,14 +220,16 @@ export function Messages(props: TranscriptProps & { nested?: boolean; folded?: b
         )
       }
       case 'wrapup': {
-        // Open, it's above the composer (NextStep); once answered with a button, the question and answer show here.
+        // Open, it's above the composer (NextStep); once the user says something, the question shows here, with the button if they pressed one.
         const result = () => index().results.get(item.id)
         return (
           <Show
             when={!result()?.isError}
             fallback={<ToolCard id={item.id} name={WRAP_UP_TOOL_NAME} input={item.input} result={result()} running={props.running} cwd={props.cwd} />}
           >
-            <Show when={view().answers.get(item)}>{(answer) => <NextStepAnswered input={item.input} answer={answer()} />}</Show>
+            <Show when={view().answers.has(item)}>
+              <NextStepAsked input={item.input} answer={view().answers.get(item)} />
+            </Show>
           </Show>
         )
       }
