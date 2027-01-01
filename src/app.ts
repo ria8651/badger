@@ -21,7 +21,7 @@ interface BadgerApp {
   placeTrafficLights(left: number, middle: number): void
   /** Whether the window's in full screen, where there are no traffic lights. Not in 0.8.0 or before. */
   isFullScreen?(): Promise<boolean | undefined>
-  /** Calls `listener` once the window's in full screen, and as it starts to leave. Not in 0.8.0 or before. */
+  /** Calls `listener` once the window's in full screen, and that it isn't as it starts to leave. Not in 0.8.0 or before. */
   onFullScreen?(listener: (on: boolean) => void): void
   /** The version of an update that's downloaded and waiting to be installed, if there is one. */
   updateReady(): Promise<string | null | undefined>
@@ -177,9 +177,13 @@ const NOT_DRAG = 'button, a, input, textarea, select, label, [contenteditable="t
 const [trafficLights, setTrafficLights] = createSignal(!!app)
 export { trafficLights }
 if (app) {
-  // It may be in full screen already, if the page reloaded.
-  void app.isFullScreen?.().then((on) => on && setTrafficLights(false))
-  app.onFullScreen?.((on) => setTrafficLights(!on))
+  let told = false
+  app.onFullScreen?.((on) => {
+    told = true
+    setTrafficLights(!on)
+  })
+  // It may be in full screen already, if the page reloaded. A change since asking is newer than the answer.
+  void app.isFullScreen?.().then((on) => on && !told && setTrafficLights(false))
 }
 
 if (app) {
