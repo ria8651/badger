@@ -5,12 +5,17 @@ import { refuse, reply } from './children.ts'
 
 /** Told to every chat, with the board's instructions, so it knows to end its turns of work with the box. */
 export const WRAP_UP_INSTRUCTIONS =
-  "Every turn in which you changed files, ran commands or did multi-step work ends with wrap_up, called once the turn's work is done: it fills the next-step box the chat shows at the end of your turn, with a short recap and, when the user has a decision to make, one question and a button or two that answer it in one press. Skip it for short answers and pure conversation."
+  "Every turn in which you changed files, ran commands or did multi-step work ends with wrap_up, called once the turn's work is done, and then your closing message: it fills the next-step box the chat shows at the end of your turn, with a short recap and, when the user has a decision to make, one question and a button or two that answer it in one press. Write the closing message after the call, never before it: the user gets only a short summary of text that comes before a tool call. Skip it for short answers and pure conversation."
 
+/*
+ * The closing message goes after the call because of how models since Claude 5.1 send text: more than a sentence or
+ * two before a tool call comes back as a short summary in a thinking block, and the rest is lost. Only what follows the
+ * turn's last call arrives as written. So the call mustn't end the turn, or a report written before it never shows.
+ */
 const DESCRIPTION = [
   'Fill the "next step" box the chat shows at the end of your turn: a two-or-three-sentence recap and, when this turn leaves the user a decision to make or a step to take, one question and buttons that answer it. A turn with nothing pending sends the recap alone, and the chat then draws no box.',
   'Call it once in every turn in which you changed files, ran commands or completed multi-step work, when the work is done. Skip it for short answers, pure conversation, or a brief read-and-explain turn; but a reply that names a follow-up is not brief: ask or propose it, and call this.',
-  "When the box shows your question, it ends your turn: write no text after this call, since the recap and question say what the user needs and your work above holds the detail. Otherwise write your closing message after it, as usual, with any question the box didn't show.",
+  "Then write your closing message, after this call and not before it: the user gets only a short summary of text that comes before a tool call, so findings, commands or options written there are lost. It is your answer to the user in full, which the recap never replaces. The box is drawn under it, so don't ask its question again; do ask any question the box didn't show.",
   'Fields (write recap last); ask and recap are said to the user, in the second person; a button\'s label is the user\'s words back to you:',
   `- ask (with actions, only when the next move is the user's call: a choice of approach, a go-ahead to fix, commit, push or send, an approval): just that ONE decision in one short sentence, never two joined by "and" ("Which fix first?"), with no reason or recommendation and without listing the options the buttons give. At most ${ASK_MAX} characters.`,
   `- recap: what is now true or changed, then where it stands, including what is not done or not verified (for example: nothing committed, or not checked in the app). Two or three short sentences, about 40 words / ${RECAP_MAX} characters. No recommendation here. It must stand on its own: never point at anything else in the conversation ("see above", "listed below").`,
@@ -51,17 +56,13 @@ export function wrapUpTool() {
       const long = labels.find((l) => l.length > LABEL_MAX || l.split(/\s+/).length > LABEL_WORDS)
       if (long) advice.push(`A button is 1–3 words (${LABEL_WORDS} at most, ${LABEL_MAX} characters); "${long}" is too long and gets clipped.`)
       if (box.recap.length > RECAP_MAX) advice.push(`recap is two or three sentences (about ${RECAP_MAX} characters); this one ran ${box.recap.length}.`)
-      const result = reply(
+      return reply(
         [
           box.ask ? 'Shown in the next-step box.' : 'Nothing is pending, so the chat draws no box.',
           ...(advice.length ? ["Don't call wrap_up again this turn; this is for your next call:", ...advice] : []),
-          box.ask
-            ? 'The box ends your turn: write no text after this call, since the recap and question already say what the user needs.'
-            : 'Write your closing message now, as the last thing you say this turn, with any question for the user in it.',
+          `Write your closing message now, as the last thing you say this turn, with everything the user needs in it. If you wrote it before this call, write it again in full: they saw only a short summary of that. ${box.ask ? "The box is drawn under it, so don't repeat its question." : 'Put any question for the user in it.'}`,
         ].join(' '),
       )
-      // With a question showing, Claude Code ends the turn on this result, so nothing Claude writes after it repeats the box.
-      return box.ask ? { ...result, _meta: { 'claude/endTurn': true } } : result
     },
   )
 }
